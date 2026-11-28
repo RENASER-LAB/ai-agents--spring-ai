@@ -17,14 +17,14 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class EtapaDeLaValidacion implements DefinicionDeEtapa {
 
-    public static final String CODIGO = "VALIDACION";
+    public static final String CODIGO_ETAPA = "VALIDACION";
     private static final String POR_HABILITAR = "VALIDACION_POR_HABILITAR";
 
     private final ServicioValidacion validacion;
 
     @Override
     public String codigo() {
-        return CODIGO;
+        return CODIGO_ETAPA;
     }
 
     /** Crea el periodo: dos entradas a la vez no deben crear ni mover dos veces. */

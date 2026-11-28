@@ -11,10 +11,10 @@ import org.springframework.stereotype.Component;
 @Component
 public class EtapaDelPerfilIntegral implements DefinicionDeEtapa {
 
-    public static final String CODIGO = "PERFIL_INTEGRAL";
+    public static final String CODIGO_ETAPA = "PERFIL_INTEGRAL";
 
     @Override
     public String codigo() {
-        return CODIGO;
+        return CODIGO_ETAPA;
     }
 }

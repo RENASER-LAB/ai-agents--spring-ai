@@ -15,11 +15,11 @@ import java.util.Optional;
 @Component
 public class EtapaDeLaDecision implements DefinicionDeEtapa {
 
-    public static final String CODIGO = "DECISION";
+    public static final String CODIGO_ETAPA = "DECISION";
 
     @Override
     public String codigo() {
-        return CODIGO;
+        return CODIGO_ETAPA;
     }
 
     @Override

@@ -120,10 +120,10 @@ class ServicioPostulacionesPanelImplTest {
                         new com.renaser.ai.ai_engine.validacion.service.EtapaDeLaValidacion(validacion),
                         new com.renaser.ai.ai_engine.decision.service.EtapaDeLaDecision())));
         org.springframework.test.util.ReflectionTestUtils.setField(servicio, "avance", avance);
+        quienPregunta();
     }
 
-    @BeforeEach
-    void quienPregunta() {
+    private void quienPregunta() {
         quien = new ContextoUsuario(10L, 20L, ORGANIZACION, "EQUIPO", List.of(1L),
                 Map.of("descargar_entregables", "TODO"));
         lenient().when(permisos.alcanceDe("descargar_entregables"))
