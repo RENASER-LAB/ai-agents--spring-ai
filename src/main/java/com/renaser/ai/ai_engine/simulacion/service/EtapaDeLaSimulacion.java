@@ -17,14 +17,14 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class EtapaDeLaSimulacion implements DefinicionDeEtapa {
 
-    public static final String CODIGO = "SIMULACION";
+    public static final String CODIGO_ETAPA = "SIMULACION";
     private static final String POR_HABILITAR = "SIMULACION_POR_HABILITAR";
 
     private final ServicioDisponibilidadSimulacion disponibilidad;
 
     @Override
     public String codigo() {
-        return CODIGO;
+        return CODIGO_ETAPA;
     }
 
     @Override
