@@ -70,7 +70,8 @@ class ClienteConversacionHttpTest {
             }
             String ruta = intercambio.getRequestURI().getPath();
             int forzado = estado.get();
-            if (forzado == LO_DEL_CONTRATO && !ruta.endsWith("/avisos") && !ruta.endsWith("/resultados")) {
+            if (forzado == LO_DEL_CONTRATO && !ruta.endsWith("/avisos") && !ruta.endsWith("/resultados")
+                    && !ruta.endsWith("/recordatorios")) {
                 intercambio.sendResponseHeaders(204, -1);
                 intercambio.close();
                 return;
@@ -129,6 +130,33 @@ class ClienteConversacionHttpTest {
             assertThat(FirmaWhatsapp.esValida(SECRETO, marca, firma, "/v1/ex/otra",
                     recibida.cuerpo().getBytes(StandardCharsets.UTF_8), AHORA)).isFalse();
         }
+    }
+
+    @Test
+    @DisplayName("V97 · el recordatorio va a /v1/ex/recordatorios con su cuerpo y su firma, y espera 202")
+    void recordatorio() {
+        UUID id = UUID.fromString("0199d5a2-0000-7000-8000-000000000097");
+        cliente.recordar(new ClienteConversacion.Recordatorio(id, "+51987654321", "Ana", "Contador", 29L,
+                "una plataforma de empleo"));
+
+        Recibida recibida = recibidas.get(0);
+        assertThat(recibida.ruta()).isEqualTo("/v1/ex/recordatorios");
+        assertThat(recibida.cuerpo()).isEqualTo("{\"recordatorioId\":\"" + id + "\",\"telefono\":\"+51987654321\","
+                + "\"nombre\":\"Ana\",\"vacante\":\"Contador\",\"vacanteId\":29,"
+                + "\"plataforma\":\"una plataforma de empleo\"}");
+        assertThat(FirmaWhatsapp.esValida(SECRETO, String.valueOf(AHORA.getEpochSecond()),
+                recibida.cabeceras().get(FirmaWhatsapp.CABECERA_FIRMA).get(0), "/v1/ex/recordatorios",
+                recibida.cuerpo().getBytes(StandardCharsets.UTF_8), AHORA)).isTrue();
+
+        // Un 409 RECORDATORIO_DISTINTO es definitivo y trae su código.
+        estado.set(409);
+        cuerpoDelError = "{\"code\":\"RECORDATORIO_DISTINTO\",\"message\":\"otro contenido\"}";
+        assertThatThrownBy(() -> cliente.recordar(new ClienteConversacion.Recordatorio(id, "+51987654321",
+                "Ana", "Otra", 29L, "Indeed")))
+                .isInstanceOfSatisfying(FalloDelBot.class, f -> {
+                    assertThat(f.esReintentable()).isFalse();
+                    assertThat(f.codigo()).isEqualTo("RECORDATORIO_DISTINTO");
+                });
     }
 
     @Test

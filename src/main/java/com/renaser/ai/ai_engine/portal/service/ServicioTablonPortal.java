@@ -28,4 +28,13 @@ public interface ServicioTablonPortal {
      * arriba.
      */
     List<VacantePublica> vacantesPublicadasDe(com.renaser.ai.ai_engine.organizacion.entity.Organizacion empresa);
+
+    /**
+     * Si esa vacante recibe postulaciones en ese momento (V97): el mismo colador que el detalle
+     * público y el formulario de postular —publicada, no eliminada y de una empresa activa—, y
+     * además que su fecha límite no haya llegado, aunque el sondeo aún no la haya cerrado. Una
+     * archivada ya está cerrada. Lo usa el WhatsApp a los invitados de Drive para no invitar a
+     * terminar una postulación que el portal ya no aceptaría.
+     */
+    boolean aceptaPostulaciones(Long vacanteId, java.time.Instant ahora);
 }

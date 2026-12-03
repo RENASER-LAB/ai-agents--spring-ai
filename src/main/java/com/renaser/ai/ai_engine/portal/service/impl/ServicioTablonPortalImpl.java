@@ -17,6 +17,7 @@ import com.renaser.ai.ai_engine.vacante.entity.RequisitoObjetivo;
 import com.renaser.ai.ai_engine.vacante.entity.Vacante;
 import com.renaser.ai.ai_engine.vacante.repository.RequisitoObjetivoRepository;
 import com.renaser.ai.ai_engine.vacante.repository.VacanteRepository;
+import com.renaser.ai.ai_engine.vacante.service.FormaDeCierre;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -97,8 +98,7 @@ public class ServicioTablonPortalImpl implements ServicioTablonPortal {
         // ni con el id en la mano —el enlace que alguien guardó ayer, el resultado viejo de
         // un buscador—. El portal lo traduce a «esta vacante ya no está disponible».
         Vacante vacante = vacantes.findById(id)
-                .filter(v -> "PUBLICADA".equals(v.getEstado()))
-                .filter(v -> v.getEliminadaEn() == null)
+                .filter(ServicioTablonPortalImpl::publicadaYViva)
                 .orElseThrow(() -> new ResourceNotFoundException("Vacante", "id", id));
         Organizacion empresa = organizaciones.findById(vacante.getOrganizacionId())
                 .filter(Organizacion::isEsActiva)
@@ -112,8 +112,7 @@ public class ServicioTablonPortalImpl implements ServicioTablonPortal {
         // Mismo guardián que el detalle público: una vacante sin publicar, eliminada —o de
         // una empresa suspendida— no existe para nadie, y su texto legal tampoco.
         Vacante vacante = vacantes.findById(vacanteId)
-                .filter(v -> "PUBLICADA".equals(v.getEstado()))
-                .filter(v -> v.getEliminadaEn() == null)
+                .filter(ServicioTablonPortalImpl::publicadaYViva)
                 .orElseThrow(() -> new ResourceNotFoundException("Vacante", "id", vacanteId));
         Organizacion empresa = organizaciones.findById(vacante.getOrganizacionId())
                 .filter(Organizacion::isEsActiva)
@@ -123,6 +122,29 @@ public class ServicioTablonPortalImpl implements ServicioTablonPortal {
         var texto = textos.procesoDe(empresa.getNombre());
         return new ConsentimientoDeVacante(empresa.getNombre(),
                 texto.fuente().getVersion(), texto.texto());
+    }
+
+    @Override
+    public boolean aceptaPostulaciones(Long vacanteId, java.time.Instant ahora) {
+        // El mismo colador que vacante(id), y una cosa más: la fecha límite. El sondeo cierra la
+        // vacante al llegar a ella, pero entre que llega y el sondeo corre hay un hueco, y ahí no
+        // se le pide a nadie que termine de postular.
+        return vacantes.findById(vacanteId)
+                .filter(ServicioTablonPortalImpl::publicadaYViva)
+                .filter(v -> !FormaDeCierre.esPorFecha(v.getTipoCierre()) || v.getCierraEn() == null
+                        || v.getCierraEn().isAfter(ahora))
+                .flatMap(v -> organizaciones.findById(v.getOrganizacionId()))
+                .filter(Organizacion::isEsActiva)
+                .isPresent();
+    }
+
+    /**
+     * El colador de la vacante en el tablón: PUBLICADA y no eliminada (V60). La empresa activa se
+     * mira aparte, con su fila. Uno solo para el detalle, el texto legal y quien pregunte si
+     * acepta postulaciones.
+     */
+    private static boolean publicadaYViva(Vacante vacante) {
+        return "PUBLICADA".equals(vacante.getEstado()) && vacante.getEliminadaEn() == null;
     }
 
     /** Las organizaciones ACTIVAS de un lote de vacantes: el colador del tablón. */

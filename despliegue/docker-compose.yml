@@ -130,6 +130,13 @@ services:
       # PORTAL_URL + /procesos, y una variable vacia lo dejaria en blanco.
       WHATSAPP_PRODUCTOR_V2: ${WHATSAPP_PRODUCTOR_V2:-false}
 
+      # El WhatsApp de las 24 horas a los invitados de Drive que no postularon (V97). Apagado
+      # hasta que se decida: «simulacro» deja la lista sin llamar al CRM y «real» envia. El
+      # secreto de Drive tiene que ser distinto del del bot; sin el, la ruta de Drive es 401.
+      # Ver docs/CONTRATO-RECORDATORIOS-A-INVITADOS.md.
+      INVITACIONES_WHATSAPP_MODO: ${INVITACIONES_WHATSAPP_MODO:-apagado}
+      INVITACIONES_SECRETO_DESDE_DRIVE: ${INVITACIONES_SECRETO_DESDE_DRIVE:-}
+
       # El Dockerfile pide el 75% de la memoria del contenedor. En una maquina de 2 GB eso
       # deja al sistema sin aire; el limite de abajo es lo que hace que ese 75% sea de 1,5 GB
       # y no de toda la maquina.

@@ -9,7 +9,8 @@ import java.util.UUID;
 
 /**
  * Lo que EX le pide al bot de WhatsApp: las tres rutas {@code /v1/ex/…} del servicio de
- * conversación (V73), y desde la V76 los eventos v2 de {@code /v1/ex/resultados}. Ver
+ * conversación (V73), desde la V76 los eventos v2 de {@code /v1/ex/resultados} y desde la V97
+ * los recordatorios a los invitados de Drive de {@code /v1/ex/recordatorios}. Ver
  * docs/CONTRATO-NOVEDADES-POR-WHATSAPP.md y docs/CONTRATO-CONTEXTO-Y-RESULTADOS-POR-WHATSAPP-V2.md.
  *
  * <p>Tres modos, según {@code app.whatsapp.modo}: apagado (no llama a nadie), falso (un bot en
@@ -60,6 +61,14 @@ public interface ClienteConversacion {
      * @return las referencias que quedaron vinculadas; una que el bot tenía cerrada no vuelve
      */
     List<String> vincular(Vinculacion vinculacion);
+
+    /**
+     * {@code POST /v1/ex/recordatorios} → 202 (V97): el WhatsApp de las 24 horas a quien recibió
+     * la invitación por correo y no postuló (plantilla {@code continuar_postulacion}). El
+     * {@code recordatorioId} es la clave de idempotencia; repetido con otro contenido,
+     * {@code 409 RECORDATORIO_DISTINTO}. Ver docs/CONTRATO-RECORDATORIOS-A-INVITADOS.md.
+     */
+    void recordar(Recordatorio recordatorio);
 
     /** Falso en el modo apagado: no hay a quién anunciar, así que el portal no ofrece el botón. */
     boolean estaEncendido();
@@ -184,6 +193,28 @@ public interface ClienteConversacion {
             return cuerpo;
         }
     }
+
+    /**
+     * El recordatorio a un invitado que no postuló (V97), con los campos del contrato y ninguno
+     * más: {@code nombre} es el nombre de pila (hasta 60), {@code vacante} el título (hasta 60) y
+     * {@code plataforma} cómo se nombra en el mensaje («Indeed», «una plataforma de empleo»…).
+     */
+    record Recordatorio(UUID recordatorioId, String telefono, String nombre, String vacante,
+                        Long vacanteId, String plataforma) {
+        public Map<String, Object> comoCuerpo() {
+            Map<String, Object> cuerpo = new LinkedHashMap<>();
+            cuerpo.put("recordatorioId", recordatorioId.toString());
+            cuerpo.put("telefono", telefono);
+            cuerpo.put("nombre", nombre);
+            cuerpo.put("vacante", vacante);
+            cuerpo.put("vacanteId", vacanteId);
+            cuerpo.put("plataforma", plataforma);
+            return cuerpo;
+        }
+    }
+
+    /** El {@code code} con que el CRM dice que ese recordatorioId ya llegó con otro contenido (V97). */
+    String RECORDATORIO_DISTINTO = "RECORDATORIO_DISTINTO";
 
     /** Una postulación que se vincula: su referencia opaca y el título de la vacante (hasta 60). */
     record PostulacionAVincular(String postulacionRef, String vacante) {

@@ -25,7 +25,7 @@ con reglas distintas, y desde el 13/10/2026 (`V73`) una tercera que no es para p
 |---|---|---|
 | `/api/v1/portal/**` | El candidato | Token propio, de crear cuenta y entrar con correo y contraseña |
 | `/api/v1/panel/**` | El equipo de cada empresa, Renaser incluida | Token de equipo, con correo y contraseña. Las cuentas nacen **solo por invitación**: el panel no tiene registro público |
-| `/api/v1/integraciones/**` y, desde la `V76`, `/api/v2/integraciones/**` | Otro sistema: hoy, el bot de WhatsApp del CRM | **Sin token**: solo la firma HMAC del bot. Ver «La puerta de las integraciones» |
+| `/api/v1/integraciones/**` y, desde la `V76`, `/api/v2/integraciones/**` | Otro sistema: el bot de WhatsApp del CRM y, desde la `V97`, el script de Drive (`/api/v1/integraciones/drive/**`) | **Sin token**: solo la firma HMAC del bot, o la del script de Drive con su propio secreto en su ruta. Ver «La puerta de las integraciones» |
 
 El token va en cada llamada, en la cabecera `Authorization: Bearer <token>`.
 
@@ -1594,7 +1594,7 @@ mismo que el de la spec 007 del CRM: si uno cambia, cambian los dos.
 | POST `/whatsapp/vinculos` | Un número anunciado escribió: vincula todas sus postulaciones anunciadas y devuelve el nombre de pila y las novedades. `404 SIN_ANUNCIO`, `409 PROCESO_TERMINADO` o `409 BETA_APAGADA` con el `texto` que el bot contesta tal cual |
 | POST `/whatsapp/novedades` | Las novedades de cada proceso activo vinculado a ese número, o la lista vacía. Funciona con la beta apagada: los vínculos activos siguen recibiendo |
 | POST `/whatsapp/bajas` | El número escribió BAJA: desvincula todo lo suyo y lo marca como suprimido. 204 |
-| GET `/whatsapp/falso/registro?telefono=` | **Solo con `WHATSAPP_MODO=falso`** (desarrollo y E2E): lo que el bot falso aceptó —esperas, avisos, revocaciones y, desde la `V92`, vinculaciones—. En producción no existe |
+| GET `/whatsapp/falso/registro?telefono=` | **Solo con `WHATSAPP_MODO=falso`** (desarrollo y E2E): lo que el bot falso aceptó —esperas, avisos, revocaciones, desde la `V92` vinculaciones y desde la `V97` recordatorios a invitados—. En producción no existe |
 | POST `/whatsapp/falso/caido` · `/sin-conversacion` · `/suprimido` | **Solo con `WHATSAPP_MODO=falso`** (`V92`): que el bot falso conteste como caído, que no conozca un número (`404 SIN_CONVERSACION`) o que lo tenga dado de baja (`409 SUPRIMIDO`). Para el QA de los ajustes de avisos |
 
 **No vale ningún token, solo la firma del bot.** Cada llamada lleva `X-Renaser-Marca` (segundos
@@ -1604,12 +1604,38 @@ de 5 minutos de la hora del servidor se rechaza. Sin firma, con firma mala, de o
 de la ventana: **401** y no se hace nada. Sin ese secreto configurado, todo es 401.
 
 ⚠️ **Esta cadena va antes de la cadena por defecto a propósito** (`ConfiguracionSeguridad`,
-`@Order(3)`, con `FiltroFirmaWhatsapp`): la por defecto deja pasar lo que no es portal ni panel,
-y una ruta de integración que cayera ahí quedaría abierta.
+`@Order(4)`, con `FiltroFirmaWhatsapp`): la por defecto deja pasar lo que no es portal ni panel,
+y una ruta de integración que cayera ahí quedaría abierta. Desde la `V97` la precede la del script
+de Drive (`@Order(3)`), que solo cubre `/api/v1/integraciones/drive/**`.
 
 Los errores de esta puerta no van en RFC 7807 sino en el formato del contrato, `{codigo, texto}`:
 `400 VALIDACION` con un cuerpo que no es JSON, sin `telefono` o con uno que no es internacional, y
 `401 FIRMA_INVALIDA`.
+
+### Los invitados de Drive que no postularon (`V97`, 02/12/2026)
+
+El script de Drive le cuenta a EX a quién invitó por correo; EX tacha la invitación cuando esa
+persona postula a esa vacante y, si a las 24 horas no postuló, le pide al CRM **un solo WhatsApp**
+(`POST /v1/ex/recordatorios`, la plantilla `continuar_postulacion`). El contrato entero —campos,
+estados, el barrido, el horario, el tope, el interruptor y los vectores de la firma— está en
+[CONTRATO-RECORDATORIOS-A-INVITADOS.md](CONTRATO-RECORDATORIOS-A-INVITADOS.md).
+
+| Método y ruta | Quién llama | Qué hace |
+|---|---|---|
+| POST `/drive/invitaciones` | El script de Drive, con **su propio secreto** (`INVITACIONES_SECRETO_DESDE_DRIVE`) | Apunta de 1 a 200 invitaciones (`archivoId`, `vacanteId`, `nombre`, `correo`, `celular?`, `plataforma?`, `invitadoEn`, `historica?`). `200 {invitaciones: [{archivoId, estado, codigo?}]}`, una por cada una y en el mismo orden, **solo con el estado**: nunca nombre, correo, celular ni datos de la postulación. Idempotente por archivo y por correo en la misma vacante. Una que no vale vuelve `RECHAZADA` con su código sin tumbar a las demás; una tanda vacía, de más de 200 o con un cuerpo ilegible, `400 VALIDACION` |
+| POST `/whatsapp/recordatorios/resultado` | El CRM, con la firma del bot | Lo que dijo Meta de un recordatorio: `{recordatorioId, resultado, codigo?, en}`, con `ENTREGADO`, `LEIDO` o `RECHAZADO`. Solo se guarda; no cambia el estado de la invitación. `204`, también con un `recordatorioId` que EX no conoce; `400 VALIDACION` si falta algo |
+
+**Las dos firmas no se cruzan.** La de Drive usa el mismo HMAC que la del bot, pero su propia
+cadena (`@Order(3)`, con su autoridad y cuerpos de hasta 1 MB): la firma del bot no abre
+`/drive/**` y la de Drive no abre ninguna ruta del bot, `401` y no se escribe nada. Sin
+`INVITACIONES_SECRETO_DESDE_DRIVE`, o si es igual al del bot, la puerta de Drive queda cerrada.
+
+**Nada sale hasta que se encienda.** `INVITACIONES_WHATSAPP_MODO` vale `apagado` en todo entorno:
+las invitaciones se apuntan y se tachan, pero no pasa nada a la cola. Con `simulacro` quedan
+`SIMULADA` sin llamar al CRM; con `real` envía de verdad solo si el bot (`WHATSAPP_MODO`) también
+está en `real`: con el bot apagado cuenta como `apagado`, y con el falso no sale nada real. Dos
+límites conocidos, en el contrato: un reintento pendiente a las 20:00 sale al día
+siguiente fuera del tope, y un `vacanteId` que no es número rechaza la tanda entera con `400`.
 
 ### La consulta v2 (`/api/v2/integraciones/whatsapp/contexto`, `V76`, 19/10/2026)
 
@@ -1687,3 +1713,4 @@ antes de tener token.
 | [Ampliación de RR.HH.](AMPLIACION-RRHH.md) | Los apartados que se construyen después de la selección, empezando por la gestión de personas |
 | [Contrato de las novedades por WhatsApp](CONTRATO-NOVEDADES-POR-WHATSAPP.md) | Lo que se dicen EX y el bot de WhatsApp, en las dos direcciones, con la firma |
 | [Contrato v2 de WhatsApp](CONTRATO-CONTEXTO-Y-RESULTADOS-POR-WHATSAPP-V2.md) | La consulta del contexto y los resultados finales hacia el bot. Aún no activo |
+| [Contrato de los recordatorios a invitados](CONTRATO-RECORDATORIOS-A-INVITADOS.md) | Lo que se dicen el script de Drive, EX y el CRM para el WhatsApp de las 24 horas a quien no postuló (`V97`). Apagado por defecto |

@@ -10,6 +10,10 @@ procedimiento y el resultado, y EX le manda los resultados finales— es el
 [contrato v2](CONTRATO-CONTEXTO-Y-RESULTADOS-POR-WHATSAPP-V2.md), que hereda de aquí la firma,
 los límites, los errores y los reintentos, y **no está activo** hasta su C-10.
 
+El WhatsApp a los invitados de Drive que no postularon (`V97`: `POST /v1/ex/recordatorios`, la
+ruta del script de Drive y la del resultado de Meta) va en su propio
+[contrato](CONTRATO-RECORDATORIOS-A-INVITADOS.md), que hereda de aquí la firma y los reintentos.
+
 ## La idea en una línea
 
 El candidato enciende WhatsApp en sus ajustes de avisos, la tuerca de la campana (`V92`; antes,
@@ -89,7 +93,8 @@ Tiempo máximo de espera: 3 s.
 
 Con el productor v2 encendido (`WHATSAPP_PRODUCTOR_V2`, apagado por defecto), EX llama además a
 `POST /v1/ex/resultados`: ver el [contrato v2](CONTRATO-CONTEXTO-Y-RESULTADOS-POR-WHATSAPP-V2.md),
-C-4 a C-7.
+C-4 a C-7. Con `INVITACIONES_WHATSAPP_MODO=real` (`V97`), también `POST /v1/ex/recordatorios`: ver el
+[contrato de los recordatorios a invitados](CONTRATO-RECORDATORIOS-A-INVITADOS.md).
 
 ### `POST /v1/ex/esperas` — ese número va a escribir
 

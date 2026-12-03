@@ -255,6 +255,14 @@ toque hacer algo, se lo dice también por ahí. Nunca le escribe a quien no le e
 deja cuando él quiera. Es una prueba solo en las vacantes de Renaser y está apagada hasta que el
 número del bot esté listo.
 
+**La excepción: a quien se invitó por correo y no postuló, un solo WhatsApp.** Cuando Renaser
+invita desde su carpeta de Drive a alguien cuyo CV le llegó por una plataforma de empleo, el
+sistema apunta la invitación y la tacha sola en cuanto esa persona postula a esa vacante. Si a las
+24 horas todavía no lo hizo, le llega un WhatsApp para que termine, de día y nunca dos veces. No le
+llega si ya postuló, si la vacante cerró, si escribió BAJA o si pasaron más de cuatro días desde el
+correo. Está
+apagado hasta que el bot y la carpeta de Drive estén listos.
+
 **Y hay un plazo aunque nadie pida nada.** Si alguien pasa dos años sin postular y sin tocar su
 ficha, esa ficha se elimina. Lo que sostiene una decisión ya tomada —sus postulaciones y lo que
 respondió en ellas— se conserva mientras tenga cuenta. Los dos años son un número que Renaser

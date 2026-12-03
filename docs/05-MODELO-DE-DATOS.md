@@ -23,8 +23,8 @@ Sirve para tres cosas:
 - **Entender el sistema.** Un modelo de datos bien contado explica el negocio mejor que
   cualquier otro documento.
 
-**La base ya está construida.** Las migraciones `V1` a `V80`, de la `V84` a la `V86`, la `V89` y de la `V92` a la `V95` viven en
-`src/main/resources/db/migration` —**134 tablas de este módulo**, 137 en la base contando la de
+**La base ya está construida.** Las migraciones `V1` a `V80`, de la `V84` a la `V86`, la `V89`, de la `V92` a la `V95` y la `V97` viven en
+`src/main/resources/db/migration` —**135 tablas de este módulo**, 138 en la base contando la de
 Flyway y las dos del motor de agentes— y Flyway es el dueño del esquema. Cambiar algo de aquí
 ya cuesta una migración nueva, y **una migración aplicada no se edita nunca**: se escribe otra
 encima. No hay `V81` a `V83`: esos números los reservaban otras specs que todavía no se han
@@ -34,8 +34,9 @@ como `V85`, y su brochure entró como `V86`. **Tampoco hay `V87` ni `V88`**: las
 convocatoria desde el propósito y el video por webcam, aún sin fusionar, y la `V89` se construyó
 antes. **Ni `V90` ni `V91`**: la `V90` la reservaba el seguimiento de pendientes entre etapas, que
 al construirse entró como `V94` porque las notificaciones del candidato (`V92` y `V93`) llegaron
-antes, y la `V91` la reserva el video de la empresa.
-`MigracionesSinChoqueTest` admite esos siete números como huecos deliberados (ver «Reglas
+antes, y la `V91` la reserva el video de la empresa. **Ni `V96`**: la reserva el video de la
+empresa por webcam, y los invitados de Drive entraron antes como `V97`.
+`MigracionesSinChoqueTest` admite esos ocho números como huecos deliberados (ver «Reglas
 que no se negocian» en [Reglas del código](REGLAS-DEL-CODIGO.md)).
 
 La `V36` trae **el perfil del candidato**: seis tablas que cuelgan de `persona` —no de
@@ -365,6 +366,13 @@ deja a **toda vacante que ya existía con las cinco etapas, en el orden de siemp
 postulaciones, el historial y las notas no se tocan, y los 18 estados tampoco. Ver «Vacantes» y
 «Validación práctica y decisión», más abajo, y «Cada vacante con sus etapas» en [Estados de la
 postulación](03-ESTADOS-POSTULACION.md).
+
+La `V97` (02/12/2026) trae **las invitaciones por correo del script de Drive**: una tabla nueva,
+`invitacion_drive`, una fila por invitación, que EX tacha cuando esa persona postula a esa
+vacante y que, si a las 24 horas no postuló, pasa a la cola de un solo WhatsApp hacia el CRM. No
+toca ninguna tabla que existía ni ninguna fila: nace vacía, y el historial de la hoja de Drive se
+carga después por la API, marcado como histórico. Ver «Las invitaciones desde Drive», más abajo, y
+[el contrato](CONTRATO-RECORDATORIOS-A-INVITADOS.md).
 
 La `V54` (14/09/2026) **no añade ninguna tabla y cambia quién firma qué**. Hasta ella había dos
 tipos de texto —`PROCESO` y `FUTUROS_CONTACTOS`— y el de la cuenta usaba el primero, que habla de
@@ -754,7 +762,7 @@ Hay una versión dibujada de este mismo mapa en
 
 ## Las tablas
 
-Ciento treinta y cuatro en total, agrupadas por área para poder leerlas de a poco. En cada una se nombran
+Ciento treinta y cinco en total, agrupadas por área para poder leerlas de a poco. En cada una se nombran
 las columnas que importan para entender qué hace, no todas.
 
 **Para verlas todas, con tipo y clave, está el [Diccionario de datos](07-DICCIONARIO-DE-DATOS.md).**
@@ -1833,6 +1841,39 @@ cuántas respuestas del agente se tiraron y por qué.
 
 ---
 
+### Las invitaciones desde Drive · 1 tabla
+
+Desde la `V97` (02/12/2026). El script de Drive lee un CV, manda el correo de invitación y se lo
+cuenta a EX. EX la apunta, la tacha sola cuando esa persona postula a esa vacante y, si a las 24
+horas sigue sin postular, le pide al CRM **un solo WhatsApp**. Lo que se dicen los tres está en
+[el contrato](CONTRATO-RECORDATORIOS-A-INVITADOS.md).
+
+| Tabla | Para qué existe | Columnas que importan |
+|---|---|---|
+| `invitacion_drive` | Una invitación por correo a una vacante: a quién, cuándo, cómo va y, si le tocó, su WhatsApp y lo que dijo Meta | vacante_id, organizacion_id, archivo_drive_id, nombre, correo, celular, plataforma, invitado_en, historica, estado, motivo, postulacion_id, postulo_en, recordatorio_id, titulo_vacante, encolada_en, intentos, proximo_intento_en, enviado_en, resultado_crm, resultado_en |
+
+**No es una postulación ni cuelga de una persona.** Quien recibe la invitación todavía no tiene
+cuenta, y puede no tenerla nunca: la fila guarda el nombre, el correo y el celular que leyó el
+script. Se une a la postulación solo cuando la persona postula a esa vacante con el mismo correo
+de la cuenta o el mismo celular; por el nombre, nunca. Los correos de reenvío de Indeed no
+coinciden con ninguna cuenta, así que ahí cuenta el celular.
+
+**Una invitación recibe como mucho un WhatsApp en toda su vida.** Vive en ocho estados
+—`PENDIENTE`, `POSTULO`, `POR_ENVIAR`, `ENVIADO`, `FALLIDO`, `SIMULADA`, `DESCARTADA` e
+`HISTORICA`, sin tilde— y ninguno vuelve a `PENDIENTE`. Todos acaban en `POSTULO` si la persona
+postula, y `POSTULO` no sale de ahí.
+
+**El envío se guarda como en `aviso_whatsapp`**: `recordatorio_id` es la clave de idempotencia que
+viaja al CRM y `titulo_vacante` queda fijado al entrar en la cola, así que un reintento manda lo
+mismo aunque cambie el título. `encolada_en` dice cuándo entró a la cola —o, en simulacro, cuándo
+se habría enviado— y es lo que cuenta el tope del día, en el día de Lima. `resultado_*` solo
+guarda lo que el CRM cuenta después; no cambia el estado.
+
+**Se borra, a diferencia de casi todo lo demás.** El borrado de datos de una persona se lleva sus
+invitaciones, y el barrido borra las de vacantes cerradas o eliminadas hace más de 90 días.
+
+---
+
 ## Lo que la base impide por sí sola, y lo que no
 
 No todas las reglas del sistema caben en una restricción de base de datos. Conviene tener claro
@@ -1916,6 +1957,11 @@ cuáles sí, porque las que no, hay que probarlas en el código.
   espacios; en `vacante_etapa` una etapa va una vez por vacante, un lugar lo ocupa una sola etapa,
   el `orden` es mayor que cero, y un trigger impide que la etapa `fija_primera` —el Perfil
   Integral— quede en un lugar distinto del 1.
+- **Una invitación de Drive por archivo y por correo en cada vacante** (`V97`): el correo en
+  minúsculas y sin espacios, el celular en E.164 o vacío, la plataforma `INDEED`, `BUMERAN`,
+  `OTRA` o vacía, y el estado, uno de los ocho. Una `DESCARTADA` lleva uno de sus cinco motivos;
+  una histórica solo está `HISTORICA` o `POSTULO`; una `POSTULO` lleva la hora en que postuló; y
+  una `POR_ENVIAR` o `ENVIADO` lleva su `recordatorio_id`, único.
 
 ### Tienen que vivir en el código
 
@@ -2001,6 +2047,11 @@ cuáles sí, porque las que no, hay que probarlas en el código.
   (`DefinicionDeEtapa`): si falta, la aplicación no arranca. Dependen de otras filas y del
   momento. Que el recorrido no tenga huecos en el `orden` tampoco lo mira la base: el servicio lo
   escribe siempre 1, 2, 3…
+- **Las reglas del WhatsApp a los invitados de Drive** (`V97`): que no salga antes de 24 horas,
+  fuera de 9:00 a 20:00 de Lima ni por encima de 100 al día; que dos invitaciones de la misma
+  vacante con el mismo celular reciban uno solo; que una invitación no vuelva a `PENDIENTE`; y que
+  postular la tache. Dependen de la hora, de otras filas y de la postulación. El tope y el celular
+  repetido se deciden de uno en uno entre barridos, con un candado de la base.
 
 ### Nunca existen, ni siquiera como opción
 
@@ -2045,11 +2096,13 @@ una sola tabla.
    también sus resultados consultables y sus eventos v2 (`V76`), y se le cuenta al bot con el
    motivo `BORRADO_DATOS`. La baja de su número se borra también si
    ninguna otra cuenta usa ese celular. Su celular se vacía con el resto de `persona` (paso 2).
-10. Si era prospecto del Radar, deja de estar activo.
-11. **Se conserva todo lo demás**: puntajes, historial de estados, auditoría, métricas. **Y la
+10. **Se borran enteras sus invitaciones de Drive** (`V97`): las tachadas con sus postulaciones y
+    las que llevan el correo de su cuenta o su celular, de cualquier vacante.
+11. Si era prospecto del Radar, deja de estar activo.
+12. **Se conserva todo lo demás**: puntajes, historial de estados, auditoría, métricas. **Y la
     ficha de colaborador, si llegó a trabajar en alguna empresa** (`V64`): no cuelga de
     `persona` y tiene su propia base legal (ver «Gestión de personas»).
-12. Sus postulaciones abiertas pasan a cerradas, con motivo «pidió borrar sus datos».
+13. Sus postulaciones abiertas pasan a cerradas, con motivo «pidió borrar sus datos».
 
 El resultado es que el embudo de esa vacante sigue cuadrando y la auditoría sigue completa, pero
 ya no hay forma de saber de quién se trataba.

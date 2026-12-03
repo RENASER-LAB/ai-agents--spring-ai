@@ -67,7 +67,10 @@ class MigracionesSinChoqueTest {
             // que al construirse subió a la V94 porque las notificaciones del candidato (V92 y V93)
             // llegaron antes, y el video de la empresa (V91), aún sin fusionar; mismo trato que
             // V87–V88.
-            90, 91);
+            90, 91,
+            // V96 la reserva el video de la empresa por webcam, aún sin fusionar; los invitados de
+            // Drive que no postularon entraron antes como V97. Mismo trato que V87–V88.
+            96);
 
     @Test
     @DisplayName("Ningún número de versión se repite: git no ve ese conflicto, Flyway sí")

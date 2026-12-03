@@ -150,4 +150,27 @@ class FiltroFirmaWhatsappTest {
         assertThat(respuesta.getStatus()).isEqualTo(401);
         verify(cadena, never()).doFilter(any(), any());
     }
+
+    @Test
+    @DisplayName("V97 · la puerta de Drive: con su secreto pasa con su autoridad; con el del bot, 401")
+    void puertaDeDrive() throws Exception {
+        String deDrive = "secreto-de-pruebas-desde-drive-32-bytes";
+        FiltroFirmaWhatsapp drive = new FiltroFirmaWhatsapp(() -> deDrive, Clock.fixed(AHORA, ZoneOffset.UTC),
+                FiltroFirmaWhatsapp.AUTORIDAD_DRIVE, "el script de Drive", "script-drive",
+                FiltroFirmaWhatsapp.MAXIMO_DE_BYTES_DRIVE);
+        String marca = String.valueOf(AHORA.getEpochSecond());
+
+        MockHttpServletResponse conLaDelBot = new MockHttpServletResponse();
+        drive.doFilter(peticion(marca, firmar(marca)), conLaDelBot, cadena);
+        assertThat(conLaDelBot.getStatus()).isEqualTo(401);
+        assertThat(conLaDelBot.getContentAsString(StandardCharsets.UTF_8)).contains("el script de Drive");
+        verify(cadena, never()).doFilter(any(), any());
+
+        MockHttpServletResponse conLaSuya = new MockHttpServletResponse();
+        drive.doFilter(peticion(marca, FirmaWhatsapp.firmar(deDrive, marca, RUTA,
+                CUERPO.getBytes(StandardCharsets.UTF_8))), conLaSuya, cadena);
+        verify(cadena).doFilter(any(), any());
+        assertThat(SecurityContextHolder.getContext().getAuthentication().getAuthorities())
+                .extracting(Object::toString).containsExactly(FiltroFirmaWhatsapp.AUTORIDAD_DRIVE);
+    }
 }

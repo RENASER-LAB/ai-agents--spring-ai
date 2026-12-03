@@ -86,7 +86,9 @@ import java.util.regex.Pattern;
         // sesión del panel en seguridad.controller, que ya están cubiertos.
         com.renaser.ai.ai_engine.colaborador.controller.ColaboradoresController.class,
         // Las novedades por WhatsApp (V73): la puerta firmada del bot y el registro del bot falso.
-        com.renaser.ai.ai_engine.whatsapp.controller.IntegracionWhatsappController.class})
+        com.renaser.ai.ai_engine.whatsapp.controller.IntegracionWhatsappController.class,
+        // Los invitados de Drive (V97): la puerta del script y el resultado de los recordatorios.
+        com.renaser.ai.ai_engine.invitados.controller.InvitacionesDriveController.class})
 @Order(Ordered.HIGHEST_PRECEDENCE)
 @Slf4j
 public class ManejadorErrores {
