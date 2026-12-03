@@ -38,6 +38,11 @@ public class ClienteConversacionApagado implements ClienteConversacion {
     }
 
     @Override
+    public void recordar(Recordatorio recordatorio) {
+        throw new FalloDelBot(SIN_BOT, false);
+    }
+
+    @Override
     public boolean estaEncendido() {
         return false;
     }

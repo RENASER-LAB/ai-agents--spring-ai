@@ -188,6 +188,12 @@ postulación. Solo lo ofrecen las vacantes de Renaser mientras dure la beta. **D
 (24/11/2026) el portal firma en su lugar `WHATSAPP_CUENTA`**: uno por persona y versión, sin
 postulación, al encender WhatsApp en los ajustes de avisos, y vale para todos sus procesos.
 
+**El WhatsApp a los invitados de Drive que no postularon (`V97`) no lleva consentimiento en EX**:
+esa persona todavía no tiene cuenta ni ha firmado nada. La base, decidida el 02/12/2026, es que
+postuló por una plataforma de empleo y el mensaje lo dice; es un aviso de utilidad sobre su propia
+postulación, una sola vez y con la opción BAJA. El CRM registra ese origen como la autorización
+del envío. Ver [el contrato](CONTRATO-RECORDATORIOS-A-INVITADOS.md).
+
 **Los tres textos son de la plataforma, y el del proceso es uno solo para todas las empresas**,
 con un hueco donde va el nombre de quien publica la vacante. Ninguna empresa tiene texto propio
 ni puede publicar uno. Eso no cambia con quién se firma: el permiso sigue siendo con la empresa

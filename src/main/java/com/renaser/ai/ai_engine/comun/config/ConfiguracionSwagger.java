@@ -81,7 +81,10 @@ public class ConfiguracionSwagger {
             com.renaser.ai.ai_engine.colaborador.controller.ColaboradoresController.class,
             // La integración con el bot de WhatsApp (V73). Su candado de Swagger es el de siempre,
             // pero no lleva token: la protege la firma HMAC de su propia cadena.
-            com.renaser.ai.ai_engine.whatsapp.controller.IntegracionWhatsappController.class);
+            com.renaser.ai.ai_engine.whatsapp.controller.IntegracionWhatsappController.class,
+            // Los invitados de Drive (V97): la puerta del script y el resultado de los
+            // recordatorios del CRM. Tampoco llevan token: los protege la firma de su cadena.
+            com.renaser.ai.ai_engine.invitados.controller.InvitacionesDriveController.class);
 
     /**
      * El motor de agentes, por nombre de paquete y no por clase.

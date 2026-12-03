@@ -65,6 +65,8 @@ public class ServicioBorradoDatosImpl implements ServicioBorradoDatos {
     private final ServicioAuditoria auditoria;
     // Su celular y sus vínculos de WhatsApp (V73) se van con el resto de sus datos.
     private final com.renaser.ai.ai_engine.whatsapp.service.AvisosPorWhatsapp whatsapp;
+    // Las invitaciones de Drive (V97) llevan su nombre, su correo y su celular: se van enteras.
+    private final com.renaser.ai.ai_engine.invitados.service.TachadoDeInvitaciones invitacionesDeDrive;
 
     @Override
     public List<SolicitudBorradoPanel> solicitudesBorradoPendientes(ContextoUsuario quien) {
@@ -100,6 +102,13 @@ public class ServicioBorradoDatosImpl implements ServicioBorradoDatos {
         // se le cuenta después del commit. Antes de cerrar las postulaciones: así el cierre de
         // cada una ya no encuentra un vínculo que cerrar por «proceso terminado».
         whatsapp.alBorrarLosDatos(persona.getId(), persona.getTelefono());
+
+        // 1c · Las invitaciones de Drive (V97): las de sus postulaciones y las de su correo o su
+        // celular. Antes de vaciar la persona y la cuenta, que es con lo que se reconocen.
+        invitacionesDeDrive.alBorrarLosDatos(usuario == null ? List.of()
+                        : postulaciones.findByUsuarioIdOrderByCreadoEnDesc(usuario.getId()).stream()
+                                .map(Postulacion::getId).toList(),
+                usuario == null ? null : usuario.getCorreo(), persona.getTelefono());
 
         // 2 · Las postulaciones activas se cierran con su motivo
         if (usuario != null) {

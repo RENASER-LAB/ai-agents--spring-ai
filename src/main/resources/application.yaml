@@ -372,3 +372,28 @@ app:
     # «Mis procesos» del portal: el enlace fijo de los avisos y de la consulta v2, sin token ni
     # identificadores. Por defecto, el del portal configurado arriba.
     enlace-mis-procesos: ${WHATSAPP_ENLACE_MIS_PROCESOS:${renaser.portal.url}/procesos}
+  # Los invitados de Drive que no postularon (V97). Ver docs/CONTRATO-RECORDATORIOS-A-INVITADOS.md.
+  #
+  # El script de Drive avisa a EX de cada invitación por correo; EX la tacha sola cuando la persona
+  # postula y, a las 24 horas sin postular, pide al CRM un solo WhatsApp (continuar_postulacion).
+  #
+  # El secreto de Drive va en las variables del servidor y nunca aquí; tiene que ser distinto del
+  # del bot. Sin él, toda llamada a /api/v1/integraciones/drive/** es 401.
+  #
+  # El modo: «apagado» (se apuntan y se tachan invitaciones, pero no sale nada), «simulacro» (el
+  # barrido decide igual y deja la invitación SIMULADA, sin llamar al CRM) o «real» (envía). Con
+  # «real» y el bot (app.whatsapp.modo) apagado, tampoco sale nada.
+  invitaciones:
+    secreto-desde-drive: ${INVITACIONES_SECRETO_DESDE_DRIVE:}
+    dias-de-retencion: 90
+    whatsapp:
+      modo: ${INVITACIONES_WHATSAPP_MODO:apagado}
+      # De 9:00 a 20:00 de Lima (la de las 20 ya no). Lo de la noche sale desde las 9:00.
+      hora-de-inicio: 9
+      hora-de-fin: 20
+      zona-horaria: America/Lima
+      # El número tiene 250 personas distintas al día en Meta, compartidas con los avisos y los eventos.
+      tope-diario: 100
+      horas-de-espera: 24
+      horas-de-vencimiento: 72
+      barrido-ms: 300000

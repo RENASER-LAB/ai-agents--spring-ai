@@ -236,8 +236,11 @@ public class EnvioAlBot {
     /**
      * Cuándo volver a probar, o {@code null} si ya no: un fallo definitivo, o se acabaron los
      * intentos. La espera crece por cuatro: 30 s, 2 min, 8 min, 32 min.
+     *
+     * <p>La usan también los recordatorios a los invitados de Drive (V97): el mismo mecanismo y los
+     * mismos {@code app.whatsapp.maximo-de-intentos} para todo lo que va al bot.
      */
-    Instant siguienteIntento(FalloDelBot fallo, int intentosHechos, Instant ahora) {
+    public Instant siguienteIntento(FalloDelBot fallo, int intentosHechos, Instant ahora) {
         if (!fallo.esReintentable() || intentosHechos >= propiedades.getMaximoDeIntentos()) {
             return null;
         }

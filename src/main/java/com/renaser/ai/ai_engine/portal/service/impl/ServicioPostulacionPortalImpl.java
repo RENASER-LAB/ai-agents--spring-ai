@@ -116,6 +116,19 @@ public class ServicioPostulacionPortalImpl implements ServicioPostulacionPortal 
         this.recorridos = recorridos;
     }
 
+    /**
+     * Las invitaciones de Drive (V97): al postular, las de esta vacante con su correo o su celular
+     * se tachan después del commit. Por setter, como los recorridos: las pruebas construyen el
+     * servicio a mano, y sin él simplemente no se tacha nada (el barrido vuelve a mirar).
+     */
+    private com.renaser.ai.ai_engine.invitados.service.TachadoDeInvitaciones invitacionesDeDrive;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setInvitacionesDeDrive(
+            com.renaser.ai.ai_engine.invitados.service.TachadoDeInvitaciones invitacionesDeDrive) {
+        this.invitacionesDeDrive = invitacionesDeDrive;
+    }
+
     @Override
     @Transactional
     public UUID postular(ContextoUsuario quien, Long vacanteId, MultipartFile cv,
@@ -354,6 +367,12 @@ public class ServicioPostulacionPortalImpl implements ServicioPostulacionPortal 
         // nada. Después del commit y sin frenar nada: si el bot no contesta, queda para el sondeo.
         // Una que acaba de cerrarse por un requisito no se vincula: ya no tiene novedades.
         interruptor.alPostular(quien.personaId(), postulacion);
+        // Si alguien la invitó por correo desde Drive (V97), esa invitación queda tachada: ya no le
+        // toca el WhatsApp de las 24 horas. Después del commit y sin frenar nada.
+        if (invitacionesDeDrive != null) {
+            invitacionesDeDrive.alPostular(postulacion.getId(), vacanteId, usuario.getCorreo(),
+                    persona == null ? null : persona.getTelefono(), postulacion.getCreadoEn());
+        }
         return postulacion.getUuid();
     }
 

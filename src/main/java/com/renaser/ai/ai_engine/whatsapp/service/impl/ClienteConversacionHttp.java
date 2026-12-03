@@ -24,7 +24,7 @@ import java.util.Optional;
  *
  * <p>Cada llamada lleva su firma ({@link FirmaWhatsapp}, sobre la marca, la ruta y el cuerpo) y
  * espera como mucho {@code app.whatsapp.segundos-de-espera}. Solo vale la respuesta del contrato
- * —204 en esperas y revocaciones, 202 en avisos y en eventos, 200 en vinculaciones—; cualquier otra es un fallo, que dice si se
+ * —204 en esperas y revocaciones, 202 en avisos, eventos y recordatorios, 200 en vinculaciones—; cualquier otra es un fallo, que dice si se
  * reintenta ({@link FalloDelBot#seReintenta}) y con qué {@code code} lo explicó el bot. No
  * reintenta por su cuenta: lo decide quien la llama, que sabe si es un botón con alguien delante
  * o un sondeo que puede volver más tarde.
@@ -93,6 +93,15 @@ public class ClienteConversacionHttp implements ClienteConversacion {
         String respuesta = mandar(ruta, vinculacion.comoCuerpo(), 200);
         return referenciasDe(respuesta).orElseThrow(() -> new FalloDelBot("El bot respondió 200 en "
                 + ruta + " sin la lista de postulaciones: " + recortar(respuesta), false));
+    }
+
+    /**
+     * {@code /v1/ex/recordatorios} (V97): 202. Un {@code 409 RECORDATORIO_DISTINTO} es un 4xx, así
+     * que es definitivo, como el resto de 4xx salvo el 429 y el 401.
+     */
+    @Override
+    public void recordar(Recordatorio recordatorio) {
+        mandar("/v1/ex/recordatorios", recordatorio.comoCuerpo(), 202);
     }
 
     @Override

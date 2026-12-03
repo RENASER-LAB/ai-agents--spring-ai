@@ -23,7 +23,8 @@ import java.util.regex.Pattern;
  * existe) y reconoce los avisos por su {@code avisoId} (repetido con otro contenido,
  * {@code 409 aviso_distinto}). Así una prueba que pasa contra él pasa contra el contrato.
  *
- * <p>Apunta cada llamada que acepta —esperas con su consentimiento, avisos y revocaciones— con
+ * <p>Apunta cada llamada que acepta —esperas con su consentimiento, avisos, revocaciones y, desde
+ * la V97, los recordatorios a los invitados de Drive— con
  * el mismo cuerpo que llevaría al bot de verdad, y las enseña por
  * {@code GET /api/v1/integraciones/whatsapp/falso/registro} (firmada como las demás). No manda
  * nada a nadie: es lo que permite comprobar en un E2E que llegó un solo aviso, o que cambiar el
@@ -42,6 +43,8 @@ public class ClienteConversacionFalso implements ClienteConversacion {
     public static final String EVENTO = "EVENTO";
     /** Una vinculación sin mensaje de {@code /v1/ex/vinculaciones} (V92). */
     public static final String VINCULACION = "VINCULACION";
+    /** Un recordatorio a un invitado de Drive de {@code /v1/ex/recordatorios} (V97). */
+    public static final String RECORDATORIO = "RECORDATORIO";
 
     /** Lo que se le pidió al bot, en el orden en que llegó. */
     public record Llamada(String tipo, Instant recibidaEn, Map<String, Object> cuerpo) {}
@@ -54,12 +57,15 @@ public class ClienteConversacionFalso implements ClienteConversacion {
     private static final int LARGO_DEL_NOMBRE = 60;
     private static final int LARGO_DE_LA_VACANTE = 60;
     private static final int LARGO_DEL_TEXTO = 1000;
+    private static final int LARGO_DE_LA_PLATAFORMA = 60;
 
     private final List<Llamada> registro = new CopyOnWriteArrayList<>();
     /** El contenido de cada aviso aceptado, por su avisoId: la idempotencia del bot. */
     private final Map<String, Map<String, Object>> avisosAceptados = new ConcurrentHashMap<>();
     /** Lo mismo para los eventos v2, por su eventoId. */
     private final Map<String, Map<String, Object>> eventosAceptados = new ConcurrentHashMap<>();
+    /** Y para los recordatorios a invitados (V97), por su recordatorioId. */
+    private final Map<String, Map<String, Object>> recordatoriosAceptados = new ConcurrentHashMap<>();
     private volatile boolean caido;
     /**
      * Los números que, para este bot, nunca le escribieron (V92): a ellos {@code /vinculaciones}
@@ -207,6 +213,42 @@ public class ClienteConversacionFalso implements ClienteConversacion {
         return vinculacion.postulaciones().stream().map(PostulacionAVincular::postulacionRef).toList();
     }
 
+    /**
+     * {@code /v1/ex/recordatorios} como el CRM (V97): primero el cuerpo, después la idempotencia.
+     * Repetido con el mismo contenido, otro 202; con otro contenido, {@code 409
+     * RECORDATORIO_DISTINTO}.
+     */
+    @Override
+    public void recordar(Recordatorio recordatorio) {
+        caidoSiToca();
+        exigir(recordatorio.recordatorioId() != null, "recordatorioId");
+        exigir(recordatorio.telefono() != null && E164.matcher(recordatorio.telefono()).matches(), "telefono");
+        exigir(lleno(recordatorio.nombre()) && cabe(recordatorio.nombre(), LARGO_DEL_NOMBRE), "nombre");
+        exigir(lleno(recordatorio.vacante()) && cabe(recordatorio.vacante(), LARGO_DE_LA_VACANTE), "vacante");
+        exigir(recordatorio.vacanteId() != null && recordatorio.vacanteId() > 0, "vacanteId");
+        exigir(lleno(recordatorio.plataforma()) && cabe(recordatorio.plataforma(), LARGO_DE_LA_PLATAFORMA),
+                "plataforma");
+        Map<String, Object> cuerpo = recordatorio.comoCuerpo();
+        if (recordatoriosAceptados.size() >= MAXIMO) {
+            recordatoriosAceptados.clear();
+        }
+        Map<String, Object> anterior = recordatoriosAceptados.putIfAbsent(
+                recordatorio.recordatorioId().toString(), cuerpo);
+        if (anterior != null && !anterior.equals(cuerpo)) {
+            throw new FalloDelBot("El bot falso respondió 409 RECORDATORIO_DISTINTO: el recordatorio "
+                    + recordatorio.recordatorioId() + " ya llegó con otro contenido", false,
+                    RECORDATORIO_DISTINTO);
+        }
+        // Como con los avisos, se apunta cada llamada aceptada, también la repetida: así una prueba
+        // ve si EX llamó dos veces. El CRM de verdad no envía dos veces el mismo recordatorioId.
+        apuntar(RECORDATORIO, cuerpo);
+    }
+
+    /** Los recordatorios recibidos (V97), los más viejos primero. */
+    public List<Llamada> recordatorios() {
+        return registro.stream().filter(l -> RECORDATORIO.equals(l.tipo())).toList();
+    }
+
     @Override
     public boolean estaEncendido() {
         return true;
@@ -267,6 +309,7 @@ public class ClienteConversacionFalso implements ClienteConversacion {
         registro.clear();
         avisosAceptados.clear();
         eventosAceptados.clear();
+        recordatoriosAceptados.clear();
         sinConversacion.clear();
         suprimidos.clear();
     }
@@ -306,6 +349,8 @@ public class ClienteConversacionFalso implements ClienteConversacion {
             registro.remove(0);
         }
         registro.add(new Llamada(tipo, Instant.now(), Collections.unmodifiableMap(new LinkedHashMap<>(cuerpo))));
-        log.info("Bot falso de WhatsApp: {} {}", tipo, cuerpo.get("postulacionRef"));
+        Object referencia = cuerpo.containsKey("postulacionRef") ? cuerpo.get("postulacionRef")
+                : cuerpo.get("recordatorioId");
+        log.info("Bot falso de WhatsApp: {} {}", tipo, referencia);
     }
 }

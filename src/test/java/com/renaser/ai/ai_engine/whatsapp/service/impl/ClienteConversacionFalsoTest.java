@@ -87,4 +87,52 @@ class ClienteConversacionFalsoTest {
         assertThat(bot.vincular(vinculacion("+51987654321", "ACTIVACION", dos()))).hasSize(2);
         assertThat(bot.vincular(vinculacion("+51987654321", "NUEVA_POSTULACION", dos()))).hasSize(2);
     }
+
+    // ============ los recordatorios a invitados de Drive (V97) ============
+
+    private static ClienteConversacion.Recordatorio recordatorio(java.util.UUID id, String vacante) {
+        return new ClienteConversacion.Recordatorio(id, "+51987654321", "Ana", vacante, 29L, "Indeed");
+    }
+
+    @Test
+    @DisplayName("V97 · un recordatorio se apunta con el cuerpo del contrato y se filtra por número")
+    void recordatorio() {
+        java.util.UUID id = java.util.UUID.randomUUID();
+        bot.recordar(recordatorio(id, "Asistente contable"));
+
+        assertThat(bot.recordatorios()).singleElement().satisfies(l -> {
+            assertThat(l.tipo()).isEqualTo(ClienteConversacionFalso.RECORDATORIO);
+            assertThat(l.cuerpo()).containsEntry("recordatorioId", id.toString())
+                    .containsEntry("vacanteId", 29L).containsEntry("plataforma", "Indeed")
+                    .containsOnlyKeys("recordatorioId", "telefono", "nombre", "vacante", "vacanteId", "plataforma");
+        });
+        assertThat(bot.registroDe("+51987654321")).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("V97 · el mismo recordatorioId con otro contenido es 409 RECORDATORIO_DISTINTO, definitivo")
+    void recordatorioDistinto() {
+        java.util.UUID id = java.util.UUID.randomUUID();
+        bot.recordar(recordatorio(id, "Asistente contable"));
+        bot.recordar(recordatorio(id, "Asistente contable"));
+        assertThatThrownBy(() -> bot.recordar(recordatorio(id, "Otra vacante")))
+                .isInstanceOfSatisfying(FalloDelBot.class, f -> {
+                    assertThat(f.codigo()).isEqualTo(ClienteConversacion.RECORDATORIO_DISTINTO);
+                    assertThat(f.esReintentable()).isFalse();
+                });
+        assertThat(bot.recordatorios()).hasSize(2)
+                .allSatisfy(l -> assertThat(l.cuerpo()).containsEntry("vacante", "Asistente contable"));
+    }
+
+    @Test
+    @DisplayName("V97 · un recordatorio sin nombre, con un título de más de 60 o un teléfono mal escrito es 400")
+    void recordatorioQueNoVale() {
+        assertThatThrownBy(() -> bot.recordar(new ClienteConversacion.Recordatorio(java.util.UUID.randomUUID(),
+                "+51987654321", "", "Contador", 29L, "Indeed"))).isInstanceOf(FalloDelBot.class);
+        assertThatThrownBy(() -> bot.recordar(recordatorio(java.util.UUID.randomUUID(), "x".repeat(61))))
+                .isInstanceOf(FalloDelBot.class);
+        assertThatThrownBy(() -> bot.recordar(new ClienteConversacion.Recordatorio(java.util.UUID.randomUUID(),
+                "987654321", "Ana", "Contador", 29L, "Indeed"))).isInstanceOf(FalloDelBot.class);
+        assertThat(bot.recordatorios()).isEmpty();
+    }
 }
