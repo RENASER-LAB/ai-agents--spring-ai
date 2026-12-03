@@ -79,21 +79,21 @@ public class InvitacionesDesdeDrive {
         String archivoId = recibida == null || recibida.archivoId() == null ? null : recibida.archivoId().trim();
         Leida leida = leer(recibida, archivoId);
         if (leida.rechazo() != null) {
-            return EstadoDeLaInvitacion.rechazada(archivoId, leida.rechazo());
+            return EstadoDeLaInvitacion.conRechazo(archivoId, leida.rechazo());
         }
         try {
             return enSuTransaccion.execute(t -> guardar(leida));
         } catch (DataIntegrityViolationException carrera) {
             // Otra llamada apuntó la misma a la vez: los únicos de la V97 frenaron la segunda, que
             // responde lo que dejó la primera.
-            Optional<InvitacionDrive> yaEstaba = enSuTransaccion.execute(t -> laQueYaEstaba(leida));
-            return yaEstaba != null && yaEstaba.isPresent()
-                    ? EstadoDeLaInvitacion.de(archivoId, yaEstaba.get().getEstado())
-                    : EstadoDeLaInvitacion.rechazada(archivoId, NO_SE_PUDO_GUARDAR);
+            InvitacionDrive yaEstaba = enSuTransaccion.execute(t -> laQueYaEstaba(leida).orElse(null));
+            return yaEstaba != null
+                    ? EstadoDeLaInvitacion.de(archivoId, yaEstaba.getEstado())
+                    : EstadoDeLaInvitacion.conRechazo(archivoId, NO_SE_PUDO_GUARDAR);
         } catch (RuntimeException fallo) {
             log.error("No se pudo apuntar la invitación del archivo {} a la vacante {}: {}", archivoId,
                     leida.vacanteId(), fallo.getMessage());
-            return EstadoDeLaInvitacion.rechazada(archivoId, NO_SE_PUDO_GUARDAR);
+            return EstadoDeLaInvitacion.conRechazo(archivoId, NO_SE_PUDO_GUARDAR);
         }
     }
 
@@ -102,7 +102,7 @@ public class InvitacionesDesdeDrive {
                          String celular, String plataforma, Instant invitadoEn, boolean historica,
                          String rechazo) {
 
-        static Leida rechazada(String codigo) {
+        static Leida conRechazo(String codigo) {
             return new Leida(null, null, null, null, null, null, null, false, codigo);
         }
     }
@@ -112,18 +112,18 @@ public class InvitacionesDesdeDrive {
                 || ReglasDeLaInvitacion.nombre(recibida.nombre()) == null
                 || recibida.correo() == null || recibida.correo().isBlank()
                 || recibida.invitadoEn() == null || recibida.invitadoEn().isBlank()) {
-            return Leida.rechazada(FALTAN_DATOS);
+            return Leida.conRechazo(FALTAN_DATOS);
         }
         if (archivoId.length() > ReglasDeLaInvitacion.LARGO_DEL_ARCHIVO) {
-            return Leida.rechazada(ARCHIVO_INVALIDO);
+            return Leida.conRechazo(ARCHIVO_INVALIDO);
         }
         String correo = ReglasDeLaInvitacion.correo(recibida.correo());
         if (!ReglasDeLaInvitacion.esCorreo(correo)) {
-            return Leida.rechazada(CORREO_INVALIDO);
+            return Leida.conRechazo(CORREO_INVALIDO);
         }
         Optional<Instant> invitadoEn = ReglasDeLaInvitacion.instante(recibida.invitadoEn());
         if (invitadoEn.isEmpty()) {
-            return Leida.rechazada(FECHA_INVALIDA);
+            return Leida.conRechazo(FECHA_INVALIDA);
         }
         // Un celular que no se puede normalizar se guarda vacío: la invitación vale igual.
         String celular = Celular.comoE164(recibida.celular()).orElse(null);
@@ -139,7 +139,7 @@ public class InvitacionesDesdeDrive {
         }
         Vacante vacante = vacantes.findById(leida.vacanteId()).orElse(null);
         if (vacante == null) {
-            return EstadoDeLaInvitacion.rechazada(leida.archivoId(), VACANTE_INEXISTENTE);
+            return EstadoDeLaInvitacion.conRechazo(leida.archivoId(), VACANTE_INEXISTENTE);
         }
         Instant ahora = Instant.now();
         InvitacionDrive nueva = InvitacionDrive.builder()
@@ -151,7 +151,7 @@ public class InvitacionesDesdeDrive {
                 .celular(leida.celular())
                 .plataforma(leida.plataforma())
                 .invitadoEn(leida.invitadoEn())
-                .historica(leida.historica())
+                .deHistorial(leida.historica())
                 .estado(InvitacionDrive.PENDIENTE)
                 .intentos(0)
                 .creadoEn(ahora)
@@ -160,11 +160,11 @@ public class InvitacionesDesdeDrive {
         Optional<PostulacionDelInvitado> suPostulacion =
                 quienYaPostulo.de(vacante.getId(), leida.correo(), leida.celular());
         if (suPostulacion.isPresent()) {
-            nueva.postulo(suPostulacion.get().id(), suPostulacion.get().creadoEn(), ahora);
+            nueva.marcarPostulo(suPostulacion.get().id(), suPostulacion.get().creadoEn(), ahora);
         } else if (leida.historica()) {
             nueva.setEstado(InvitacionDrive.HISTORICA);
         } else if (leida.celular() != null
-                && invitaciones.existsByVacanteIdAndCelularAndHistoricaFalse(vacante.getId(), leida.celular())) {
+                && invitaciones.existsByVacanteIdAndCelularAndDeHistorialFalse(vacante.getId(), leida.celular())) {
             nueva.descartar(InvitacionDrive.DUPLICADA, ahora);
         }
         // saveAndFlush: el choque con los únicos tiene que saltar aquí, dentro del try de quien

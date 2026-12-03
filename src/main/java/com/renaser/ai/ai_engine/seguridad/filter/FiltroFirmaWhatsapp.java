@@ -60,7 +60,7 @@ public class FiltroFirmaWhatsapp extends OncePerRequestFilter {
 
     private final Supplier<String> secreto;
     private final Clock reloj;
-    private final String autoridad;
+    private final String autoridadQueDa;
     private final String quienFirma;
     private final String principal;
     private final int maximoDeBytes;
@@ -82,7 +82,7 @@ public class FiltroFirmaWhatsapp extends OncePerRequestFilter {
                                String quienFirma, String principal, int maximoDeBytes) {
         this.secreto = secreto;
         this.reloj = reloj;
-        this.autoridad = autoridad;
+        this.autoridadQueDa = autoridad;
         this.quienFirma = quienFirma;
         this.principal = principal;
         this.maximoDeBytes = maximoDeBytes;
@@ -110,7 +110,7 @@ public class FiltroFirmaWhatsapp extends OncePerRequestFilter {
             return;
         }
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
-                principal, null, List.of(new SimpleGrantedAuthority(autoridad))));
+                principal, null, List.of(new SimpleGrantedAuthority(autoridadQueDa))));
         chain.doFilter(new CuerpoRepetible(request, cuerpo), response);
     }
 

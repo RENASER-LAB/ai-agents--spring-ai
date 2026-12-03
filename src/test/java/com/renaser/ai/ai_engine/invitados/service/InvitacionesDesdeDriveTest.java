@@ -117,13 +117,13 @@ class InvitacionesDesdeDriveTest {
                 "987654321", null, "2026-12-02T15:15:00Z", true);
         assertThat(servicio.apuntar(List.of(delHistorial)))
                 .extracting(EstadoDeLaInvitacion::estado).containsExactly(InvitacionDrive.HISTORICA);
-        assertThat(guardada().isHistorica()).isTrue();
+        assertThat(guardada().isDeHistorial()).isTrue();
     }
 
     @Test
     @DisplayName("Otro CV con el mismo celular en la misma vacante queda DESCARTADA por DUPLICADA")
     void duplicada() {
-        when(invitaciones.existsByVacanteIdAndCelularAndHistoricaFalse(29L, "+51987654321")).thenReturn(true);
+        when(invitaciones.existsByVacanteIdAndCelularAndDeHistorialFalse(29L, "+51987654321")).thenReturn(true);
         assertThat(servicio.apuntar(List.of(una("f-2", "otro@correo.pe", "987654321"))))
                 .extracting(EstadoDeLaInvitacion::estado).containsExactly(InvitacionDrive.DESCARTADA);
         assertThat(guardada().getMotivo()).isEqualTo(InvitacionDrive.DUPLICADA);

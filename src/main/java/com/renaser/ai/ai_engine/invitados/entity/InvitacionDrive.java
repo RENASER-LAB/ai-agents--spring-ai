@@ -58,7 +58,8 @@ public class InvitacionDrive {
     private String celular;
     private String plataforma;
     private Instant invitadoEn;
-    private boolean historica;
+    @Column(name = "historica")
+    private boolean deHistorial;
 
     private String estado;
     private String motivo;
@@ -84,7 +85,7 @@ public class InvitacionDrive {
      * Postuló a esta vacante: pasa a {@link #POSTULO} venga de donde venga. Conserva la hora del
      * WhatsApp, si ya se le había mandado: así se mide si funcionó.
      */
-    public void postulo(Long suPostulacionId, Instant cuando, Instant ahora) {
+    public void marcarPostulo(Long suPostulacionId, Instant cuando, Instant ahora) {
         this.estado = POSTULO;
         this.postulacionId = suPostulacionId;
         this.postuloEn = cuando == null ? ahora : cuando;

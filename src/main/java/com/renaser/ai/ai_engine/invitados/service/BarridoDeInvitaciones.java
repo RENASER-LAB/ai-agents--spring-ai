@@ -147,7 +147,7 @@ public class BarridoDeInvitaciones {
     boolean decidir(Long id, Modo conModo) {
         InvitacionDrive invitacion = invitaciones.paraEscribir(id).orElse(null);
         if (invitacion == null || !InvitacionDrive.PENDIENTE.equals(invitacion.getEstado())
-                || invitacion.isHistorica()) {
+                || invitacion.isDeHistorial()) {
             return false;
         }
         Instant ahora = reloj.instant();
@@ -159,7 +159,7 @@ public class BarridoDeInvitaciones {
         }
         Optional<PostulacionDelInvitado> suPostulacion = quienYaPostulo.de(invitacion);
         if (suPostulacion.isPresent()) {
-            invitacion.postulo(suPostulacion.get().id(), suPostulacion.get().creadoEn(), ahora);
+            invitacion.marcarPostulo(suPostulacion.get().id(), suPostulacion.get().creadoEn(), ahora);
             invitaciones.save(invitacion);
             return true;
         }

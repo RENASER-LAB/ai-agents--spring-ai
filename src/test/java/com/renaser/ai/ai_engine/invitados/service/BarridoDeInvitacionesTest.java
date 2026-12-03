@@ -272,7 +272,7 @@ class BarridoDeInvitacionesTest {
         @DisplayName("AC-11 · una histórica nunca pasa a la cola, aunque cumpla las 24 horas")
         void historica() {
             InvitacionDrive invitacion = pendiente(A_LAS_DIEZ.minus(Duration.ofHours(30)));
-            invitacion.setHistorica(true);
+            invitacion.setDeHistorial(true);
             invitacion.setEstado(InvitacionDrive.HISTORICA);
             enLaBase(invitacion);
             assertThat(barridoA(A_LAS_DIEZ).decidir(1L, Modo.REAL)).isFalse();
@@ -284,7 +284,7 @@ class BarridoDeInvitacionesTest {
         @DisplayName("AC-11 · aunque una histórica quedara PENDIENTE por error, tampoco sale")
         void historicaPendiente() {
             InvitacionDrive invitacion = pendiente(A_LAS_DIEZ.minus(Duration.ofHours(30)));
-            invitacion.setHistorica(true);
+            invitacion.setDeHistorial(true);
             enLaBase(invitacion);
             assertThat(barridoA(A_LAS_DIEZ).decidir(1L, Modo.REAL)).isFalse();
             assertThat(invitacion.getRecordatorioId()).isNull();

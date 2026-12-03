@@ -46,7 +46,7 @@ public final class DtosInvitaciones {
             return new EstadoDeLaInvitacion(archivoId, estado, null);
         }
 
-        public static EstadoDeLaInvitacion rechazada(String archivoId, String codigo) {
+        public static EstadoDeLaInvitacion conRechazo(String archivoId, String codigo) {
             return new EstadoDeLaInvitacion(archivoId, RECHAZADA, codigo);
         }
     }

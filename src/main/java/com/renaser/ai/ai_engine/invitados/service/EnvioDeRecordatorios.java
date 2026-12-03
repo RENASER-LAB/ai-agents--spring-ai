@@ -114,7 +114,7 @@ public class EnvioDeRecordatorios {
         // La última comprobación: si postuló mientras esperaba en la cola, no se le escribe.
         Optional<PostulacionDelInvitado> suPostulacion = quienYaPostulo.de(invitacion);
         if (suPostulacion.isPresent()) {
-            invitacion.postulo(suPostulacion.get().id(), suPostulacion.get().creadoEn(), ahora);
+            invitacion.marcarPostulo(suPostulacion.get().id(), suPostulacion.get().creadoEn(), ahora);
             invitaciones.save(invitacion);
             return;
         }

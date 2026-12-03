@@ -34,7 +34,7 @@ public interface InvitacionDriveRepository extends JpaRepository<InvitacionDrive
     Optional<InvitacionDrive> findByVacanteIdAndCorreo(Long vacanteId, String correo);
 
     /** ¿Otra invitación de esa vacante, no histórica, tiene ya ese celular? */
-    boolean existsByVacanteIdAndCelularAndHistoricaFalse(Long vacanteId, String celular);
+    boolean existsByVacanteIdAndCelularAndDeHistorialFalse(Long vacanteId, String celular);
 
     Optional<InvitacionDrive> findByRecordatorioId(UUID recordatorioId);
 
