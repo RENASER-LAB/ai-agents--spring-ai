@@ -420,9 +420,11 @@ public final class DtosVacante {
      * Una etapa del recorrido de la vacante (V95), en su orden: lo que pinta la barra y la fila de
      * «Etapas de esta vacante».
      *
-     * @param fija si va siempre primera y no se quita ni se mueve (el Perfil Integral)
+     * @param fija       si va siempre primera y no se quita ni se mueve (el Perfil Integral)
+     * @param fijaUltima si va siempre la última: se quita, pero no se mueve (la Decisión, V98)
      */
-    public record EtapaDeLaVacante(String codigo, String nombre, String descripcion, boolean fija) {}
+    public record EtapaDeLaVacante(String codigo, String nombre, String descripcion, boolean fija,
+                                   boolean fijaUltima) {}
 
     /** El recorrido pedido para una vacante, en orden (V95). Ver {@code PUT /vacantes/{id}/etapas}. */
     public record CambiarEtapas(java.util.List<String> etapas) {}

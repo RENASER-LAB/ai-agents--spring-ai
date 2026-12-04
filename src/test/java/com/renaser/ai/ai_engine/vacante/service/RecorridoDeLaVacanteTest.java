@@ -28,13 +28,16 @@ import static org.mockito.Mockito.when;
 @DisplayName("El recorrido de una vacante (V95)")
 class RecorridoDeLaVacanteTest {
 
-    /** El catálogo que deja la V95. */
+    /** El catálogo que deja la V98: el Perfil va siempre primero y la Decisión, si está, la última. */
     static final List<Etapa> CATALOGO = List.of(
             etapa("PERFIL_INTEGRAL", "Perfil Integral de Preselección", 1, true, true),
             etapa("PRUEBA_PUESTO", "Prueba del puesto", 2, false, true),
             etapa("SIMULACION", "Simulación de trabajo", 3, false, false),
             etapa("VALIDACION", "Validación práctica", 4, false, false),
-            etapa("DECISION", "Decisión", 5, false, true));
+            ultima(etapa("DECISION", "Decisión", 5, false, true)));
+
+    /** El mensaje del 400 con la Decisión en medio, tal cual lo pide la spec. */
+    static final String DECISION_EN_MEDIO = "El recorrido tiene que terminar en Decisión: va siempre última.";
 
     @Mock private VacanteEtapaRepository filas;
     @Mock private EtapaRepository etapas;
@@ -50,6 +53,11 @@ class RecorridoDeLaVacanteTest {
     static Etapa etapa(String codigo, String nombre, int orden, boolean fija, boolean predeterminada) {
         return Etapa.builder().codigo(codigo).nombre(nombre).orden(orden).descripcion("Explicación de " + nombre)
                 .fijaPrimera(fija).enPredeterminado(predeterminada).build();
+    }
+
+    static Etapa ultima(Etapa etapa) {
+        etapa.setFijaUltima(true);
+        return etapa;
     }
 
     private static VacanteEtapa fila(long vacante, String etapa, int orden) {
@@ -128,7 +136,58 @@ class RecorridoDeLaVacanteTest {
         assertThat(RecorridoDeLaVacante.queFalla(
                 List.of("PERFIL_INTEGRAL", "SIMULACION", "PRUEBA_PUESTO", "DECISION"), CATALOGO)).isNull();
         assertThat(RecorridoDeLaVacante.queFalla(
-                List.of("PERFIL_INTEGRAL", "DECISION", "VALIDACION"), CATALOGO)).isNull();
+                List.of("PERFIL_INTEGRAL", "VALIDACION", "SIMULACION"), CATALOGO)).isNull();
+    }
+
+    // ============ La Decisión, si está, va la última (V98) ============
+
+    @Test
+    @DisplayName("con la Decisión al final vale, también justo tras el Perfil (AC-02 de decision-siempre-al-final)")
+    void conLaDecisionAlFinal() {
+        assertThat(RecorridoDeLaVacante.queFalla(
+                List.of("PERFIL_INTEGRAL", "PRUEBA_PUESTO", "DECISION"), CATALOGO)).isNull();
+        assertThat(RecorridoDeLaVacante.queFalla(List.of("PERFIL_INTEGRAL", "DECISION"), CATALOGO)).isNull();
+        assertThat(RecorridoDeLaVacante.queFalla(
+                List.of("PERFIL_INTEGRAL", "VALIDACION", "SIMULACION", "PRUEBA_PUESTO", "DECISION"), CATALOGO))
+                .isNull();
+    }
+
+    @Test
+    @DisplayName("sin la Decisión vale: sigue siendo opcional (AC-02 de decision-siempre-al-final)")
+    void sinLaDecision() {
+        assertThat(RecorridoDeLaVacante.queFalla(List.of("PERFIL_INTEGRAL", "PRUEBA_PUESTO"), CATALOGO)).isNull();
+        assertThat(RecorridoDeLaVacante.queFalla(List.of("PERFIL_INTEGRAL"), CATALOGO)).isNull();
+    }
+
+    @Test
+    @DisplayName("con la Decisión en medio dice que va siempre la última (AC-01 de decision-siempre-al-final)")
+    void conLaDecisionEnMedio() {
+        assertThat(RecorridoDeLaVacante.queFalla(
+                List.of("PERFIL_INTEGRAL", "DECISION", "VALIDACION"), CATALOGO)).isEqualTo(DECISION_EN_MEDIO);
+        assertThat(RecorridoDeLaVacante.queFalla(
+                List.of("PERFIL_INTEGRAL", "PRUEBA_PUESTO", "DECISION", "SIMULACION"), CATALOGO))
+                .isEqualTo(DECISION_EN_MEDIO);
+    }
+
+    @Test
+    @DisplayName("sin el Perfil primero, eso es lo primero que se dice, aunque la Decisión tampoco esté al final")
+    void elPerfilSeDiceAntes() {
+        assertThat(RecorridoDeLaVacante.queFalla(List.of("DECISION", "PERFIL_INTEGRAL"), CATALOGO))
+                .contains("empezar por Perfil Integral");
+    }
+
+    @Test
+    @DisplayName("la marca manda, no el código: otra etapa marcada como última cierra la lista")
+    void laMarcaManda() {
+        List<Etapa> otroCatalogo = List.of(
+                etapa("PERFIL_INTEGRAL", "Perfil Integral de Preselección", 1, true, true),
+                ultima(etapa("VALIDACION", "Validación práctica", 2, false, false)),
+                etapa("DECISION", "Decisión", 3, false, true));
+
+        assertThat(RecorridoDeLaVacante.queFalla(List.of("PERFIL_INTEGRAL", "DECISION", "VALIDACION"), otroCatalogo))
+                .isNull();
+        assertThat(RecorridoDeLaVacante.queFalla(List.of("PERFIL_INTEGRAL", "VALIDACION", "DECISION"), otroCatalogo))
+                .isEqualTo("El recorrido tiene que terminar en Validación práctica: va siempre última.");
     }
 
     @Test

@@ -22,10 +22,13 @@ public final class DtosCatalogo {
      * no tiene se pintan apagadas en «Etapas de esta vacante» con esto.
      *
      * @param fijaPrimera      va siempre primera y no se quita ni se mueve
+     * @param fijaUltima       si el recorrido la tiene, va siempre la última: se quita, pero no se
+     *                         mueve (V98)
      * @param enPredeterminado forma parte del recorrido con el que nace una vacante
      */
     public record EtapaCatalogo(String codigo, String nombre, String descripcion,
-                                boolean fijaPrimera, boolean enPredeterminado, Integer orden) {}
+                                boolean fijaPrimera, boolean fijaUltima, boolean enPredeterminado,
+                                Integer orden) {}
 
     public record EstadoCatalogo(String codigo, String nombre, String etapaCodigo,
                                  String momentoCodigo, String esperaA, Integer orden,

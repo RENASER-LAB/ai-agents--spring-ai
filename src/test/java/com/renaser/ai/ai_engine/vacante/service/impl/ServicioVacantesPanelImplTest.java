@@ -280,7 +280,8 @@ class ServicioVacantesPanelImplTest {
     private static com.renaser.ai.ai_engine.pesos.entity.Etapa etapaDelCatalogo(String codigo, String nombre,
                                                                                int orden, boolean fija) {
         return com.renaser.ai.ai_engine.pesos.entity.Etapa.builder().codigo(codigo).nombre(nombre)
-                .orden(orden).descripcion("La ⓘ de " + nombre).fijaPrimera(fija).build();
+                .orden(orden).descripcion("La ⓘ de " + nombre).fijaPrimera(fija)
+                .fijaUltima("DECISION".equals(codigo)).build();
     }
 
     @Test
@@ -354,6 +355,8 @@ class ServicioVacantesPanelImplTest {
         assertThat(panel.etapas()).extracting(e -> e.codigo())
                 .containsExactly("PERFIL_INTEGRAL", "SIMULACION", "DECISION");
         assertThat(panel.etapas().get(0).fija()).isTrue();
+        // La Decisión va siempre la última (V98), y el panel lo sabe por la etapa.
+        assertThat(panel.etapas()).extracting(e -> e.fijaUltima()).containsExactly(false, false, true);
         assertThat(panel.etapas().get(1).descripcion()).isEqualTo("La ⓘ de Simulación de trabajo");
         assertThat(panel.etapasEditables()).isTrue();
         assertThat(panel.pesosEnEstaVacante()).isEqualTo(pesos);

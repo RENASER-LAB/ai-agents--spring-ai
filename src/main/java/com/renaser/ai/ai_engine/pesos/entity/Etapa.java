@@ -25,6 +25,12 @@ public class Etapa {
     /** Va siempre primera y no se quita ni se mueve (V95). Solo el Perfil Integral. */
     private boolean fijaPrimera;
 
+    /**
+     * Si el recorrido la tiene, va siempre la última: se puede quitar, pero no mover (V98). Solo la
+     * Decisión.
+     */
+    private boolean fijaUltima;
+
     /** Forma parte del recorrido con el que nace una vacante, en el orden de {@code orden} (V95). */
     private boolean enPredeterminado;
 }

@@ -48,7 +48,7 @@ class ServicioEtapasDeLaVacanteImplTest {
             Etapa.builder().codigo("PRUEBA_PUESTO").nombre("Prueba del puesto").orden(2).build(),
             Etapa.builder().codigo("SIMULACION").nombre("Simulación de trabajo").orden(3).build(),
             Etapa.builder().codigo("VALIDACION").nombre("Validación práctica").orden(4).build(),
-            Etapa.builder().codigo("DECISION").nombre("Decisión").orden(5).build());
+            Etapa.builder().codigo("DECISION").nombre("Decisión").orden(5).fijaUltima(true).build());
 
     @Mock private VacanteRepository vacantes;
     @Mock private PostulacionRepository postulaciones;
@@ -101,6 +101,26 @@ class ServicioEtapasDeLaVacanteImplTest {
 
         verify(recorridos, never()).escribir(any(), anyList());
         verifyNoInteractions(auditoria);
+    }
+
+    @Test
+    @DisplayName("con la Decisión en medio es un 400 y no se guarda nada (AC-01 de decision-siempre-al-final)")
+    void conLaDecisionEnMedio() {
+        assertThatThrownBy(() -> servicio.cambiar(QUIEN, VACANTE,
+                List.of("PERFIL_INTEGRAL", "DECISION", "PRUEBA_PUESTO")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("El recorrido tiene que terminar en Decisión: va siempre última.");
+
+        verify(recorridos, never()).escribir(any(), anyList());
+        verifyNoInteractions(auditoria);
+    }
+
+    @Test
+    @DisplayName("sin la Decisión se guarda como siempre: sigue siendo opcional (AC-02 de decision-siempre-al-final)")
+    void sinLaDecision() {
+        servicio.cambiar(QUIEN, VACANTE, List.of("PERFIL_INTEGRAL", "PRUEBA_PUESTO"));
+
+        verify(recorridos).escribir(VACANTE, List.of("PERFIL_INTEGRAL", "PRUEBA_PUESTO"));
     }
 
     @Test

@@ -62,7 +62,8 @@ public class ServicioCatalogoImpl implements ServicioCatalogo {
                         .map(f -> new Opcion(f.getCodigo(), f.getNombre())).toList(),
                 etapas.findAllByOrderByOrdenAsc().stream()
                         .map(e -> new EtapaCatalogo(e.getCodigo(), e.getNombre(), e.getDescripcion(),
-                                e.isFijaPrimera(), e.isEnPredeterminado(), e.getOrden()))
+                                e.isFijaPrimera(), e.isFijaUltima(), e.isEnPredeterminado(),
+                                e.getOrden()))
                         .toList(),
                 URGENCIAS,
                 TIPOS_CIERRE,
