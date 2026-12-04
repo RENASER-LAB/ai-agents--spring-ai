@@ -382,7 +382,9 @@ public final class DtosVacante {
      *
      * @param personasConNota cuántas tienen alguna nota: sin ninguna, se guarda sin preguntar
      * @param cambia          falso si la versión pedida es la que ya tiene
-     * @param etapas          cuánto pesa cada etapa en la nota final, en el orden del proceso
+     * @param etapas          cuánto pesa cada etapa del recorrido en la nota final de la
+     *                        vacante, en su orden: los pesos de cada versión repartidos entre
+     *                        sus etapas, como «Cómo pesa en esta vacante» (V95)
      * @param perfilIntegral  cómo se reparte el Perfil Integral: currículum y evaluación
      */
     public record CambioDePesosPrevisto(Long versionAnteriorId, String etiquetaAnterior,
