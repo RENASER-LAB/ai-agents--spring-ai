@@ -60,6 +60,9 @@ public class ServicioPesosDeLaVacanteImpl implements ServicioPesosDeLaVacante {
     /** La etapa que se decide, no se puntúa: no tiene peso que enseñar. */
     private static final String ETAPA_SIN_NOTA = "DECISION";
 
+    /** La etapa cuyo peso se reparte entre currículum y preguntas. */
+    private static final String ETAPA_PERFIL = "PERFIL_INTEGRAL";
+
     private final VacanteRepository vacantes;
     private final PuestoRepository puestos;
     private final VersionPesosRepository versionesPesos;
@@ -139,7 +142,7 @@ public class ServicioPesosDeLaVacanteImpl implements ServicioPesosDeLaVacante {
         return new CambioDePesosPrevisto(anterior, etiquetaDe(quien, anterior),
                 nueva.getId(), nueva.getEtiqueta(), personas, cambia,
                 pesosDeEtapa(vacanteId, anterior, nueva.getId()),
-                pesosDelPerfilIntegral(anterior, nueva.getId()),
+                pesosDelPerfilIntegral(vacanteId, anterior, nueva.getId()),
                 pesoDeLoBuscado(vacanteId, anterior, nueva));
     }
 
@@ -249,32 +252,42 @@ public class ServicioPesosDeLaVacanteImpl implements ServicioPesosDeLaVacante {
     }
 
     /**
-     * Cuánto pesa cada etapa en la nota final, antes y después, en el orden del proceso. Solo las
-     * etapas del recorrido de la vacante (V95): las demás no cuentan en su nota.
+     * Cuánto pesa cada etapa en la nota final de ESTA vacante, antes y después, en el orden de su
+     * recorrido. Solo las etapas del recorrido (V95), y con los pesos de cada versión repartidos
+     * entre ellas por {@link PesosDelRecorrido}, la misma regla de «Cómo pesa en esta vacante»: una
+     * vacante sin Simulación ni Validación ve 57,14 y no el 40 de la versión. Con todas las etapas
+     * de la versión en el recorrido, los pesos son los de la versión tal cual.
      */
     private List<PesoAntesYDespues> pesosDeEtapa(Long vacanteId, Long anterior, Long nueva) {
-        Map<String, BigDecimal> antes = porEtapa(anterior);
-        Map<String, BigDecimal> despues = porEtapa(nueva);
-        List<PesoAntesYDespues> filas = new ArrayList<>();
         List<Etapa> catalogo = etapas.findAllByOrderByOrdenAsc();
-        java.util.Set<String> delRecorrido = new java.util.HashSet<>(recorridoDe(vacanteId, catalogo));
-        for (Etapa etapa : catalogo) {
-            if (ETAPA_SIN_NOTA.equals(etapa.getCodigo()) || !delRecorrido.contains(etapa.getCodigo())) {
+        List<String> recorrido = recorridoDe(vacanteId, catalogo);
+        Map<String, BigDecimal> antes = PesosDelRecorrido.repartir(recorrido, porEtapa(anterior));
+        Map<String, BigDecimal> despues = PesosDelRecorrido.repartir(recorrido, porEtapa(nueva));
+        Map<String, String> nombres = new LinkedHashMap<>();
+        catalogo.forEach(e -> nombres.put(e.getCodigo(), e.getNombre()));
+        List<PesoAntesYDespues> filas = new ArrayList<>();
+        for (String codigo : recorrido) {
+            if (ETAPA_SIN_NOTA.equals(codigo)) {
                 continue;
             }
-            BigDecimal a = antes.get(etapa.getCodigo());
-            BigDecimal d = despues.get(etapa.getCodigo());
+            BigDecimal a = antes.get(codigo);
+            BigDecimal d = despues.get(codigo);
             if (a != null || d != null) {
-                filas.add(new PesoAntesYDespues(etapa.getCodigo(), etapa.getNombre(), a, d));
+                filas.add(new PesoAntesYDespues(codigo, nombres.getOrDefault(codigo, codigo), a, d));
             }
         }
         return filas;
     }
 
-    /** Cómo se reparte el Perfil Integral entre currículum y preguntas, antes y después. */
-    private List<PesoAntesYDespues> pesosDelPerfilIntegral(Long anterior, Long nueva) {
-        Map<String, BigDecimal> antes = porComponente(anterior);
-        Map<String, BigDecimal> despues = porComponente(nueva);
+    /**
+     * Cómo se reparte el Perfil Integral entre currículum y preguntas, antes y después. Si el peso
+     * del Perfil se repartió entre las etapas del recorrido, sus componentes se escalan en la
+     * misma proporción: así suman lo que dice la fila del Perfil (57,14 → 17,14 y 40, no 12 y 28).
+     */
+    private List<PesoAntesYDespues> pesosDelPerfilIntegral(Long vacanteId, Long anterior, Long nueva) {
+        List<String> recorrido = recorridoDe(vacanteId, etapas.findAllByOrderByOrdenAsc());
+        Map<String, BigDecimal> antes = escalarAlRecorrido(porComponente(anterior), recorrido, anterior);
+        Map<String, BigDecimal> despues = escalarAlRecorrido(porComponente(nueva), recorrido, nueva);
         List<PesoAntesYDespues> filas = new ArrayList<>();
         for (Map.Entry<String, String> componente : COMPONENTES) {
             BigDecimal a = antes.get(componente.getKey());
@@ -284,6 +297,43 @@ public class ServicioPesosDeLaVacanteImpl implements ServicioPesosDeLaVacante {
             }
         }
         return filas;
+    }
+
+    /**
+     * Los componentes del Perfil de una versión, escalados por lo que el Perfil pesa en el
+     * recorrido frente a lo que pesa en la versión. Sin reparto (todas las etapas de la versión
+     * en el recorrido), tal cual. El último componente con peso absorbe el redondeo.
+     */
+    private Map<String, BigDecimal> escalarAlRecorrido(Map<String, BigDecimal> componentes,
+                                                       List<String> recorrido, Long version) {
+        Map<String, BigDecimal> deLaVersion = porEtapa(version);
+        BigDecimal enLaVersion = deLaVersion.get(ETAPA_PERFIL);
+        BigDecimal enElRecorrido = PesosDelRecorrido.repartir(recorrido, deLaVersion).get(ETAPA_PERFIL);
+        if (componentes.isEmpty() || enLaVersion == null || enElRecorrido == null
+                || enLaVersion.signum() <= 0 || enLaVersion.compareTo(enElRecorrido) == 0) {
+            return componentes;
+        }
+        String ultimoQuePesa = null;
+        for (Map.Entry<String, String> componente : COMPONENTES) {
+            if (conPeso(componentes.get(componente.getKey()))) {
+                ultimoQuePesa = componente.getKey();
+            }
+        }
+        Map<String, BigDecimal> escalados = new LinkedHashMap<>();
+        BigDecimal acumulado = BigDecimal.ZERO;
+        for (Map.Entry<String, BigDecimal> e : componentes.entrySet()) {
+            if (!e.getKey().equals(ultimoQuePesa)) {
+                BigDecimal suyo = e.getValue().multiply(enElRecorrido)
+                        .divide(enLaVersion, 2, java.math.RoundingMode.HALF_UP);
+                escalados.put(e.getKey(), suyo);
+                acumulado = acumulado.add(suyo);
+            }
+        }
+        if (ultimoQuePesa != null) {
+            escalados.put(ultimoQuePesa, enElRecorrido.subtract(acumulado)
+                    .setScale(2, java.math.RoundingMode.HALF_UP));
+        }
+        return escalados;
     }
 
     private Map<String, BigDecimal> porEtapa(Long version) {
