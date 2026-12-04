@@ -330,7 +330,8 @@ class ServicioPesosDeLaVacanteImplTest {
     }
 
     @Test
-    @DisplayName("la confirmación del cambio de pesos solo enseña las etapas del recorrido")
+    @DisplayName("la confirmación del cambio de pesos solo enseña las etapas del recorrido, con "
+            + "los pesos de cada versión repartidos entre ellas como en «Cómo pesa en esta vacante»")
     void laConfirmacionSoloConLasDelRecorrido() {
         var recorridos = org.mockito.Mockito.mock(com.renaser.ai.ai_engine.vacante.service.RecorridoDeLaVacante.class);
         servicio.setRecorridos(recorridos);
@@ -343,11 +344,26 @@ class ServicioPesosDeLaVacanteImplTest {
                 pesoEtapa("SIMULACION", "15"), pesoEtapa("VALIDACION", "15")));
         when(pesosEtapa.findByVersionPesosId(AHORA)).thenReturn(List.of(
                 pesoEtapa("PERFIL_INTEGRAL", "50"), pesoEtapa("PRUEBA_PUESTO", "50")));
+        when(pesosComponente.findByVersionPesosId(ANTES)).thenReturn(List.of(
+                componente("CV", "12"), componente("EVALUACION", "28")));
+        when(pesosComponente.findByVersionPesosId(AHORA)).thenReturn(List.of(
+                componente("CV", "25"), componente("EVALUACION", "25")));
 
         CambioDePesosPrevisto previsto = servicio.preverCambio(QUIEN, VACANTE, AHORA);
 
         assertThat(previsto.etapas()).extracting(PesoAntesYDespues::codigo)
                 .containsExactly("PERFIL_INTEGRAL", "PRUEBA_PUESTO");
+        // La v4 (40/30/15/15) en Perfil → Prueba → Decisión: 57,14 y 42,86, no el 40 y el 30
+        assertThat(previsto.etapas().get(0).antes()).isEqualByComparingTo("57.14");
+        assertThat(previsto.etapas().get(1).antes()).isEqualByComparingTo("42.86");
+        // La nueva solo trae esas dos: va tal cual
+        assertThat(previsto.etapas().get(0).despues()).isEqualByComparingTo("50");
+        assertThat(previsto.etapas().get(1).despues()).isEqualByComparingTo("50");
+        // El reparto del Perfil se escala igual: suma los 57,14 de su fila, no los 40 de la versión
+        assertThat(previsto.perfilIntegral().get(0).antes()).isEqualByComparingTo("17.14");
+        assertThat(previsto.perfilIntegral().get(1).antes()).isEqualByComparingTo("40.00");
+        assertThat(previsto.perfilIntegral().get(0).despues()).isEqualByComparingTo("25");
+        assertThat(previsto.perfilIntegral().get(1).despues()).isEqualByComparingTo("25");
     }
 
     private static Etapa etapa(String codigo, String nombre, int orden) {
