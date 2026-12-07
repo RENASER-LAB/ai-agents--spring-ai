@@ -81,7 +81,8 @@ valores = {
   "SPRING_MAIL_USERNAME":leer("spring","mail","username"),
   "SPRING_MAIL_PASSWORD":leer("spring","mail","password"),
 
-  "PORTAL_URL": "https://renaser-os-postulantes.vercel.app",
+  "PORTAL_URL": "https://ex.renaser.pe",
+  "PANEL_URL": "https://ex.renaser.pe/admin",
   # 2g y no mas: la aplicacion usa ~755 MB reales, y el broker y el sistema tambien viven
   # en los mismos 4 GB de la maquina.
   "MEMORIA_APP": "2g",

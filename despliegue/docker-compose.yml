@@ -112,7 +112,10 @@ services:
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED: ${SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED:-true}
 
       # Sin esto los correos saldrian con enlaces a localhost:5174.
-      PORTAL_URL: ${PORTAL_URL}
+      PORTAL_URL: ${PORTAL_URL:-https://ex.renaser.pe}
+      # El panel: invitaciones al equipo y restablecer contraseña. Sin esta linea Spring
+      # caia en su valor de desarrollo y esos correos salian con enlaces a localhost:5173.
+      PANEL_URL: ${PANEL_URL:-https://ex.renaser.pe/admin}
 
       # Las novedades por WhatsApp (V73). Apagado hasta que el numero del bot pase a NUEVO:
       # con «real» la aplicacion no arranca sin la direccion HTTPS del servicio de
