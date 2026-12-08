@@ -67,6 +67,22 @@ public class LoQueLeToca {
             + "esta etapa.";
     static final String PLAZO_TERMINADO = "El plazo para hacerla terminó.";
 
+    // Qué hacer, en una frase. No repiten la línea de la situación (TextosDelMomento): el bot
+    // pinta las dos una debajo de la otra, y si coinciden el mensaje sale con la frase dos veces.
+    static final String EVALUACION_HABILITADA = "Entra en el portal, abre «Mis procesos» y "
+            + "responde tu evaluación.";
+    static final String CRONOMETRADA_HABILITADA = "Entra en el portal, abre «Mis procesos» y "
+            + "empieza la prueba cuando tengas el tiempo libre que pide.";
+    static final String CUESTIONARIO_HABILITADO = "Entra en el portal, abre «Mis procesos» y "
+            + "responde las preguntas de tu prueba técnica.";
+    static final String SIMULACION_HABILITADA = "Entra en el portal, abre «Mis procesos» y "
+            + "elige una de las fechas disponibles.";
+    static final String VALIDACION_EN_CURSO = "Sigue trabajando el periodo acordado. No tienes "
+            + "que hacer nada en el portal.";
+    // El portal no muestra la duda: la escribe por correo el equipo (paginas/decision del portal).
+    static final String EVIDENCIA_HABILITADA = "El equipo que lleva tu proceso te escribe por correo "
+            + "qué evidencia necesita. Respóndele por ese mismo correo.";
+
     private final IntentoPruebaRepository intentos;
     private final EvaluacionRepository evaluaciones;
     private final VersionBancoRepository versionesBanco;
@@ -96,9 +112,9 @@ public class LoQueLeToca {
             case "PRUEBA_TURNO_CANDIDATO" -> esCuestionario(vacante)
                     ? cuestionario(postulacion, vacante, ahora, enlace)
                     : pruebaDelPuesto(postulacion, vacante, ahora, enlace);
-            case "SIMULACION_TURNO_CANDIDATO" -> sinPlazos(SIMULACION, HABILITADA, estado, enlace);
-            case "VALIDACION_TURNO_CANDIDATO" -> sinPlazos(VALIDACION, EN_CURSO, estado, enlace);
-            case "DECISION_TURNO_CANDIDATO" -> sinPlazos(OTRA, HABILITADA, estado, enlace);
+            case "SIMULACION_TURNO_CANDIDATO" -> sinPlazos(SIMULACION, HABILITADA, SIMULACION_HABILITADA, enlace);
+            case "VALIDACION_TURNO_CANDIDATO" -> sinPlazos(VALIDACION, EN_CURSO, VALIDACION_EN_CURSO, enlace);
+            case "DECISION_TURNO_CANDIDATO" -> sinPlazos(OTRA, HABILITADA, EVIDENCIA_HABILITADA, enlace);
             default -> null;
         };
     }
@@ -193,7 +209,7 @@ public class LoQueLeToca {
 
     private Accion evaluacionInicial(Postulacion postulacion, Instant ahora, String enlace) {
         Evaluacion evaluacion = laEvaluacion(postulacion.getEvaluacionId());
-        String instrucciones = TextosDelMomento.de("PERFIL_TURNO_CANDIDATO", null, false).texto();
+        String instrucciones = EVALUACION_HABILITADA;
         // Sin cronómetro: se responde a su ritmo, se puede salir y volver, hasta su vencimiento.
         Tiempo tiempo = new Tiempo(PLAZO_ABIERTO, null, null);
         if (evaluacion == null) {
@@ -238,8 +254,7 @@ public class LoQueLeToca {
             momento = new Momento(yaPaso(evaluacion.getVenceEn(), ahora) ? VENCIDA : EN_CURSO, null,
                     evaluacion.getIniciadaEn(), evaluacion.getVenceEn(), false);
         }
-        return armar(CUESTIONARIO_TECNICO, momento, tiempo,
-                TextosDelMomento.CUESTIONARIO_LISTO.texto(), enlace);
+        return armar(CUESTIONARIO_TECNICO, momento, tiempo, CUESTIONARIO_HABILITADO, enlace);
     }
 
     private Accion pruebaDelPuesto(Postulacion postulacion, Vacante vacante, Instant ahora, String enlace) {
@@ -271,15 +286,12 @@ public class LoQueLeToca {
                     intento.getIniciadoEn(), intento.getVenceEn(), false);
         }
         String habilitada = CRONOMETRADA.equals(tiempo.modalidad())
-                ? TextosDelMomento.de("PRUEBA_TURNO_CANDIDATO", vacante == null ? null
-                        : vacante.getInstrumentoEtapaTecnica(), false).texto()
-                : PLAZO_ABIERTO_HABILITADA;
+                ? CRONOMETRADA_HABILITADA : PLAZO_ABIERTO_HABILITADA;
         return armar(PRUEBA_PUESTO, momento, tiempo, habilitada, enlace);
     }
 
     /** Simulación, validación y la evidencia de la decisión: sin plazos que EX pueda afirmar. */
-    private static Accion sinPlazos(String tipo, String estado, String codigoDelEstado, String enlace) {
-        String instrucciones = TextosDelMomento.de(codigoDelEstado, null, false).texto();
+    private static Accion sinPlazos(String tipo, String estado, String instrucciones, String enlace) {
         return armar(tipo, new Momento(estado, null, null, null, false), Tiempo.DESCONOCIDO,
                 instrucciones, enlace);
     }
