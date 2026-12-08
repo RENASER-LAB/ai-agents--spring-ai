@@ -439,6 +439,137 @@ public class MaquinaEstados {
         }
     }
 
+    // ============ La única salida de un estado final ============
+
+    /** El único cierre que se puede deshacer: el del requisito indispensable no marcado. */
+    public static final String CIERRE_QUE_SE_REABRE = "REQUISITO_OBJETIVO";
+
+    /**
+     * Si esta postulación está cerrada por un requisito y, por tanto, se puede reabrir. Mira la
+     * entidad tal como está; la comprobación definitiva, con la fila bloqueada, la hace
+     * {@link #reabrirPorRequisito}.
+     */
+    public static boolean cerradaPorRequisito(Postulacion postulacion) {
+        return postulacion != null
+                && "NO_CONTINUA".equals(postulacion.getEstadoCodigo())
+                && CIERRE_QUE_SE_REABRE.equals(postulacion.getMotivoCierre());
+    }
+
+    /**
+     * Devuelve a POSTULADA una postulación que se cerró al postular por un requisito
+     * indispensable no marcado. Es <b>la única excepción</b> a «de un estado final no se sale», y
+     * por eso no es una opción de {@link #transicionar}, que sigue negándose para todo lo demás.
+     *
+     * <p>Por qué esta y ninguna otra: ese cierre lo decide el sistema solo, con lo que la persona
+     * marcó en un formulario, y quien cumple y se equivoca de casilla quedaba fuera sin remedio
+     * —no podía volver a postular, porque solo hay una postulación por persona y vacante—. Los
+     * demás cierres los decide alguien con la información delante (el equipo, la decisión, el
+     * propio candidato al retirarse) y deshacerlos sería otra cosa.
+     *
+     * <p>Lo que hace: comprueba con la fila bloqueada, escribe la transición NO_CONTINUA →
+     * POSTULADA con quien reabrió y su motivo, borra el motivo de cierre y deja auditoría. No
+     * avisa ni entra a ninguna etapa: lo que sigue es {@link TrasLosRequisitos}, exactamente
+     * como si hubiera marcado bien al postular, y después {@link #avisarQueSigue}.
+     *
+     * @throws IllegalArgumentException sin motivo escrito
+     * @throws IllegalStateException    si no está cerrada por un requisito (también si otra
+     *                                  petición la acaba de reabrir)
+     */
+    @Transactional
+    public void reabrirPorRequisito(Postulacion postulacion, ContextoUsuario quien, String motivo) {
+        if (quien == null) {
+            // Reabrir es siempre una decisión de alguien: no hay barrido que deba hacerlo solo.
+            throw new IllegalArgumentException("Reabrir una postulación lo hace una persona");
+        }
+        if (motivo == null || motivo.isBlank()) {
+            throw new IllegalArgumentException("Reabrir una postulación exige un motivo escrito");
+        }
+        exigirCerradaPorRequisito(postulacion);
+        // Lo de la memoria puede ser viejo: con la fila bloqueada se vuelve a mirar en la base.
+        // Si otra petición la reabrió mientras tanto, aquí ya no dice NO_CONTINUA y esta se
+        // planta sin escribir nada — ni una segunda transición ni una segunda evaluación.
+        String estadoEnLaBase = postulaciones.estadoBloqueandoLaFila(postulacion.getId());
+        String cierreEnLaBase = postulaciones.motivoCierreDeLaBase(postulacion.getId());
+        if (!"NO_CONTINUA".equals(estadoEnLaBase) || !CIERRE_QUE_SE_REABRE.equals(cierreEnLaBase)) {
+            throw new IllegalStateException("Esta postulación ya no está cerrada por un "
+                    + "requisito: alguien la acaba de mover. Vuelve a abrir su ficha");
+        }
+
+        String motivoGuardado = "Reabierta: " + motivo.trim();
+        transiciones.save(TransicionEstado.builder()
+                .postulacionId(postulacion.getId())
+                .estadoAnteriorCodigo("NO_CONTINUA")
+                .estadoNuevoCodigo("POSTULADA")
+                .usuarioId(quien.usuarioId())
+                .rolId(quien.rolIds().isEmpty() ? null : quien.rolIds().get(0))
+                .esSistema(false)
+                .esPorLote(false)
+                .motivo(motivoGuardado)
+                // Se le cuenta por correo justo después (avisarQueSigue o el aviso de su etapa).
+                .avisoAlCandidato(AvisoDeLaTransicion.CORREO.name())
+                .ocurridaEn(Instant.now())
+                .creadoEn(Instant.now())
+                .build());
+
+        postulacion.setEstadoCodigo("POSTULADA");
+        // Sin motivo de cierre: ya no está cerrada, y dejarlo haría que el panel y los informes
+        // la siguieran contando entre las descartadas por requisito.
+        postulacion.setMotivoCierre(null);
+        postulacion.setMovidoEn(Instant.now());
+        postulaciones.save(postulacion);
+
+        auditoria.registrar(postulacion.getOrganizacionId(), quien,
+                "reabrir_postulacion", "postulacion", postulacion.getId(),
+                Map.of("estado", "NO_CONTINUA", "motivoCierre", CIERRE_QUE_SE_REABRE),
+                Map.of("estado", "POSTULADA"),
+                motivoGuardado);
+    }
+
+    /**
+     * Que esté cerrada por un requisito, o un 409 que dice por qué esta no —y no un texto sobre
+     * estados finales—. Público para que quien reabre lo pregunte antes de mirar la vacante: un
+     * «esta no se reabre» es más útil que un «la vacante está cerrada» sobre una que nunca
+     * se habría podido reabrir.
+     */
+    public static void exigirCerradaPorRequisito(Postulacion postulacion) {
+        if (cerradaPorRequisito(postulacion)) {
+            return;
+        }
+        if (postulacion == null || !"NO_CONTINUA".equals(postulacion.getEstadoCodigo())) {
+            throw new IllegalStateException("Solo se reabre una postulación que no continúa por "
+                    + "un requisito indispensable, y esta está en «"
+                    + (postulacion == null ? "" : postulacion.getEstadoCodigo()) + "»");
+        }
+        throw new IllegalStateException("Solo se reabre una postulación que no continúa por un "
+                + "requisito indispensable no marcado, y esta se cerró por otro motivo ("
+                + postulacion.getMotivoCierre() + ")");
+    }
+
+    /**
+     * El correo «tu postulación sigue» tras una reapertura, si el paso al que entró no lo manda
+     * ya.
+     *
+     * <p>Si le toca a él (el Perfil Integral con evaluación), el aviso de esa etapa ya salió al
+     * entrar —correo, campana y WhatsApp, como a cualquiera que postula— y aquí no se repite. Si
+     * espera al equipo (la vacante sin evaluación), nada le habría contado que sigue en carrera
+     * tras el «no continúa» que recibió, así que sale el correo de siempre,
+     * {@code POSTULACION_AVANZA}, con el texto que la vacante haya elegido.
+     *
+     * <p>Solo el correo: la campana y el WhatsApp de ese aviso dicen «te toca», y aquí no le toca
+     * nada. Sin plantilla nueva a propósito: una plantilla nueva es una migración.
+     */
+    public void avisarQueSigue(Postulacion postulacion) {
+        EstadoPostulacion actual = estados.findById(postulacion.getEstadoCodigo()).orElse(null);
+        if (actual == null || "CANDIDATO".equals(actual.getEsperaA())) {
+            return;
+        }
+        Destinatario destinatario = destinatarioDe(postulacion);
+        if (destinatario == null) {
+            return;
+        }
+        enviarCorreo(postulacion, actual, "POSTULACION_AVANZA", destinatario, Map.of());
+    }
+
     /**
      * El texto que usa esta vacante para este aviso, o el de siempre.
      *
@@ -476,6 +607,63 @@ public class MaquinaEstados {
             return;
         }
 
+        Destinatario destinatario = destinatarioDe(postulacion);
+        if (destinatario == null) return;
+        Vacante laVacante = destinatario.laVacante();
+
+        // Se mira el aviso que TOCABA, no el texto elegido: lo que decide qué variables hay
+        // que rellenar es el momento del recorrido, no cómo se llame la plantilla.
+        Map<String, String> variables = enviarCorreo(postulacion, nuevo, plantilla, destinatario,
+                "PRUEBA_DISPONIBLE".equals(plantilla) ? loDeLaPrueba(postulacion, laVacante) : Map.of());
+
+        // La campana recibe lo mismo que el correo, ni más ni menos: el aviso que TOCABA, con
+        // su texto corto. Se publica al confirmarse la transición, nunca antes.
+        if (campana != null) {
+            campana.publicar(postulacion, plantilla, nuevo, destinatario.vacante(),
+                    variables.get("plazo"));
+        }
+
+        // Y por WhatsApp, si es un «te toca» y ya escribió al bot (V73). Independiente de los dos
+        // de arriba: se encola después del commit, en su transacción, y nunca lanza.
+        if (whatsapp != null) {
+            whatsapp.alAvisar(postulacion, plantilla, nuevo,
+                    new com.renaser.ai.ai_engine.whatsapp.service.AvisosPorWhatsapp.DeLaTransicion(
+                            transicionId, destinatario.nombre(), destinatario.vacante(),
+                            laVacante == null ? null : laVacante.getInstrumentoEtapaTecnica()));
+        }
+    }
+
+    /** A quién va un aviso y de qué vacante: se resuelve una vez y lo usan correo, campana y WhatsApp. */
+    private record Destinatario(Usuario usuario, String nombre, Vacante laVacante, String vacante) {
+    }
+
+    /** El destinatario del aviso, o {@code null} si la postulación no tiene usuario. */
+    private Destinatario destinatarioDe(Postulacion postulacion) {
+        Usuario usuario = usuarios.findById(postulacion.getUsuarioId()).orElse(null);
+        if (usuario == null) return null;
+        String nombre = personas.findById(usuario.getPersonaId())
+                .map(Persona::getNombre).orElse("");
+        // Una sola vez: el título va en el correo y en la campana, y la prueba lee de ella su
+        // instrumento y su fecha.
+        Vacante laVacante = vacantes.findById(postulacion.getVacanteId()).orElse(null);
+        String vacante = laVacante == null || laVacante.getTitulo() == null ? "" : laVacante.getTitulo();
+        return new Destinatario(usuario, nombre == null ? "" : nombre, laVacante, vacante);
+    }
+
+    /**
+     * El correo de un aviso, con el texto que la vacante haya elegido para él.
+     *
+     * <p>Lo comparten el aviso de cada transición y el de la reapertura
+     * ({@link #avisarQueSigue}), para que los dos rellenen las mismas variables, usen el mismo
+     * texto elegido por la vacante y lleguen a la misma dirección.
+     *
+     * @param plantilla el aviso que TOCA (no el texto elegido): de él dependen las variables
+     * @param extra     las variables propias de ese aviso, además de las de siempre
+     * @return las variables con que salió
+     */
+    private Map<String, String> enviarCorreo(Postulacion postulacion, EstadoPostulacion nuevo,
+                                             String plantilla, Destinatario destinatario,
+                                             Map<String, String> extra) {
         // Y si ESTA vacante eligió otro texto para este aviso, sale el suyo. Sin fila, el de
         // siempre: una plantilla es una por organización, y hasta que existió esto cambiar el
         // texto de una convocatoria se lo cambiaba a todas (V31).
@@ -486,18 +674,9 @@ public class MaquinaEstados {
         // antes de mirarlo, la prueba dejaba de reconocerse como tal.
         String plantillaAUsar = plantillaDeLaVacante(postulacion.getVacanteId(), plantilla);
 
-        Usuario usuario = usuarios.findById(postulacion.getUsuarioId()).orElse(null);
-        if (usuario == null) return;
-        String nombre = personas.findById(usuario.getPersonaId())
-                .map(Persona::getNombre).orElse("");
-        // Una sola vez: el título va en el correo y en la campana, y la prueba lee de ella su
-        // instrumento y su fecha.
-        Vacante laVacante = vacantes.findById(postulacion.getVacanteId()).orElse(null);
-        String vacante = laVacante == null || laVacante.getTitulo() == null ? "" : laVacante.getTitulo();
-
         // La direccion de la cuenta no siempre se puede entregar: a los candidatos que
         // entraron como una carpeta de curriculums se les invento una. Ver DireccionDelCandidato.
-        String destino = direcciones.de(usuario, postulacion.getId());
+        String destino = direcciones.de(destinatario.usuario(), postulacion.getId());
 
         // Y el aviso lleva por donde entrar, no solo la noticia: la dirección de su proceso,
         // que pide su correo y su contraseña.
@@ -511,44 +690,25 @@ public class MaquinaEstados {
         String enlace = Objects.requireNonNullElse(enlaces.enlaceAlProceso(postulacion.getUuid()), "");
 
         Map<String, String> variables = new java.util.HashMap<>(Map.of(
-                "nombre", nombre == null ? "" : nombre,
-                "vacante", vacante,
+                "nombre", destinatario.nombre(),
+                "vacante", destinatario.vacante(),
                 "estado", nuevo.getNombre(),
                 "enlace", enlace,
                 "codigo", String.valueOf(postulacion.getUuid())));
-
-        // Se mira el aviso que TOCABA, no el texto elegido: lo que decide qué variables hay
-        // que rellenar es el momento del recorrido, no cómo se llame la plantilla.
-        if ("PRUEBA_DISPONIBLE".equals(plantilla)) {
-            variables.putAll(loDeLaPrueba(postulacion, laVacante));
-        }
+        variables.putAll(extra);
 
         // ⚠️ El correo y la campana son independientes (V70): si uno falla, el otro sale igual
         // y la transición se queda hecha. Por eso el correo va en su try y la campana después,
         // fuera de él.
         try {
-            correo.enviar(postulacion.getOrganizacionId(), usuario.getId(), destino,
+            correo.enviar(postulacion.getOrganizacionId(), destinatario.usuario().getId(), destino,
                     plantillaAUsar, variables);
         } catch (RuntimeException e) {
             log.error("No se pudo mandar el correo «{}» de la postulación {}: {}. La campana "
                     + "sale igual y la transición se queda hecha", plantillaAUsar,
                     postulacion.getId(), e.getMessage());
         }
-
-        // La campana recibe lo mismo que el correo, ni más ni menos: el aviso que TOCABA, con
-        // su texto corto. Se publica al confirmarse la transición, nunca antes.
-        if (campana != null) {
-            campana.publicar(postulacion, plantilla, nuevo, vacante, variables.get("plazo"));
-        }
-
-        // Y por WhatsApp, si es un «te toca» y ya escribió al bot (V73). Independiente de los dos
-        // de arriba: se encola después del commit, en su transacción, y nunca lanza.
-        if (whatsapp != null) {
-            whatsapp.alAvisar(postulacion, plantilla, nuevo,
-                    new com.renaser.ai.ai_engine.whatsapp.service.AvisosPorWhatsapp.DeLaTransicion(
-                            transicionId, nombre, vacante,
-                            laVacante == null ? null : laVacante.getInstrumentoEtapaTecnica()));
-        }
+        return variables;
     }
 
     /**

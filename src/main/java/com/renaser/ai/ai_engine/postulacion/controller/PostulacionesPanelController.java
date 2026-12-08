@@ -34,6 +34,7 @@ public class PostulacionesPanelController {
     private final ServicioPerfilIntegralPanel perfilIntegral;
     private final com.renaser.ai.ai_engine.perfilintegral.service.ServicioDesgloseEvaluacion desglose;
     private final Permisos permisos;
+    private final com.renaser.ai.ai_engine.postulacion.service.ReaperturaPorRequisito reapertura;
 
     @GetMapping("/bandeja")
     @PreAuthorize("@permisos.tiene('ver_candidatos')")
@@ -157,6 +158,17 @@ public class PostulacionesPanelController {
     public com.renaser.ai.ai_engine.perfilintegral.dto.DtosPerfilIntegral.EvaluacionReabierta
             reabrirEvaluacion(@PathVariable Long id, @Valid @RequestBody ReabrirEvaluacion datos) {
         return perfilIntegral.reabrirEvaluacion(permisos.actual(), id, datos.motivo());
+    }
+
+    @PostMapping("/postulaciones/{id}/reapertura")
+    @PreAuthorize("@permisos.tiene('mover_postulacion')")
+    @Operation(summary = "Reabrir una postulación que no continúa por un requisito indispensable "
+            + "que el candidato no marcó al postular. Sigue como si lo hubiera marcado: entra al "
+            + "Perfil Integral y se le avisa por correo. Motivo OBLIGATORIO. 409 si se cerró por "
+            + "otro motivo, si no está cerrada o si la vacante ya no está publicada")
+    public PostulacionReabierta reabrir(@PathVariable Long id,
+                                        @Valid @RequestBody ReabrirPorRequisito datos) {
+        return reapertura.reabrir(permisos.actual(), id, datos.motivo());
     }
 
     @PatchMapping("/postulaciones/{id}/contacto")

@@ -131,10 +131,15 @@ class ServicioPostulacionPortalImplTest {
         // los stubs del repositorio siguen contando la historia completa de postular.
         TextosDeConsentimiento textoProceso = new TextosDeConsentimiento(textosConsentimiento,
                 new com.renaser.ai.ai_engine.organizacion.service.DuenoDelInstrumento(organizaciones));
+        // Lo que sigue a cumplir los requisitos va de verdad, sobre los mismos dobles: estas
+        // pruebas miran qué pasa al postular, y desde la reapertura por requisito eso vive en
+        // TrasLosRequisitos, compartido con el panel.
+        var trasLosRequisitos = new com.renaser.ai.ai_engine.postulacion.service.TrasLosRequisitos(
+                maquina, evaluaciones, puestos, postulaciones, colaIa);
         servicio = new ServicioPostulacionPortalImpl(organizaciones, personas, usuarios,
-                consentimientos, vacantes, puestos, requisitos, evaluaciones, postulaciones,
+                consentimientos, vacantes, requisitos, postulaciones,
                 transiciones, estados, cvs, enlaces, maquina, propuestaPerfil, lecturaCv,
-                colaIa, almacen, archivos, perfiles, correo, textoProceso, avisos, intentos,
+                trasLosRequisitos, almacen, archivos, perfiles, correo, textoProceso, avisos, intentos,
                 whatsapp, interruptor);
         tablon = new ServicioTablonPortalImpl(vacantes, organizaciones, requisitos, textoProceso,
                 catalogos, presentacion);

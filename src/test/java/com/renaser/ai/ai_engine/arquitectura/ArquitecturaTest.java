@@ -402,7 +402,10 @@ class ArquitecturaTest {
             "ServicioPruebaImpl#laVersion",
             "CalificacionPorCriterio#calcularNotaEtapa",
             "CalificacionPorCriterio#maximosDe",
-            "MaquinaEstados#avisarAlCandidato",
+            // El destinatario de un aviso: salió de avisarAlCandidato (reapertura por requisito,
+            // dic. 2026) para que el correo de la reapertura lo resuelva igual. La vacante es la
+            // de una postulación que ya pasó por su guardián o la movió el sistema: mismo caso.
+            "MaquinaEstados#destinatarioDe",
             "MaquinaEstados#loDeLaPrueba",
             // Buscan por id suelto Y COMPRUEBAN al dueño en la línea siguiente: son la
             // implementación misma del patrón, no una excepción a él.

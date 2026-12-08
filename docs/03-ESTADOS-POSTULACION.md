@@ -201,6 +201,18 @@ con datos.
 | `NO_CONTINUA` | ⬛ | No sigue en esta vacante |
 | `CERRADA` | ⬛ | Terminó sin llegar a una decisión de fondo |
 
+**De un estado final no se sale, con una sola excepción (diciembre de 2026): reabrir a quien no
+continúa por un requisito indispensable.** Al postular, quien no marca uno de los requisitos queda
+en `NO_CONTINUA` sin que nadie lo mire, y hay gente que sí cumple y se equivoca de casilla. Desde
+la ficha del panel, quien puede mover postulaciones de esa vacante pulsa «Reabrir», escribe el
+motivo y la postulación sigue **exactamente como si hubiera marcado bien al postular**: vuelve a
+`POSTULADA` y entra al Perfil Integral (con evaluación, se le crea la suya y le toca a ella; sin
+evaluación, pasa a «por confirmar» y, si la vacante califica sola, se lee su currículum). Su
+currículum, sus enlaces y su historial no se tocan. Se le avisa por correo, sin enlaces con token.
+Solo vale para ese cierre y con la vacante **publicada**: cualquier otro cierre, o una vacante
+cerrada, archivada o eliminada, no se reabre. En el historial queda la línea «Reabierta: motivo»
+con quién lo hizo, y en la auditoría `reabrir_postulacion`.
+
 **`CONTRATADO` abre la reseña de la empresa a los 30 días** (`V63`, 28/09/2026). Cuenta la fecha
 de la transición a `CONTRATADO` en el historial, llegue por la decisión en verde o por una
 transición manual, y también en las contrataciones anteriores a la función. No hay estado nuevo
@@ -392,7 +404,8 @@ estados ni el pase automático se tocan. En este orden:
 
 Lo único que puede cerrar una postulación sin que intervenga una persona es un requisito
 objetivo indispensable, configurado antes de publicar la vacante y guardado con la regla exacta
-que se aplicó.
+que se aplicó. Como lo que se mira es lo que la persona marcó, ese cierre es el único que el
+equipo puede deshacer desde la ficha («Reabrir», ver «Finales»).
 
 Todo lo demás se **ordena**, no se descarta. Cuando la IA termina de calificar una etapa,
 coloca a cada candidato en uno de cuatro grupos:

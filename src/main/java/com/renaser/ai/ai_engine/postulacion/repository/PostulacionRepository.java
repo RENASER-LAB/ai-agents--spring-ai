@@ -119,4 +119,15 @@ public interface PostulacionRepository extends JpaRepository<Postulacion, Long> 
     @Query(value = "select estado_codigo from postulacion where id = :id for update",
             nativeQuery = true)
     String estadoBloqueandoLaFila(@Param("id") Long id);
+
+    /**
+     * El motivo de cierre guardado de la postulación, leído de la base y no de la entidad en
+     * memoria.
+     *
+     * <p>Para la reapertura por requisito, justo después de {@link #estadoBloqueandoLaFila}:
+     * con la fila ya bloqueada, lo que se lee aquí es lo que dejó quien reabrió antes, y así un
+     * doble clic no reabre dos veces ni crea dos evaluaciones.
+     */
+    @Query(value = "select motivo_cierre from postulacion where id = :id", nativeQuery = true)
+    String motivoCierreDeLaBase(@Param("id") Long id);
 }
