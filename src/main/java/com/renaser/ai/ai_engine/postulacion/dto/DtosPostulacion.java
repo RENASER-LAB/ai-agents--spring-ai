@@ -82,7 +82,16 @@ public final class DtosPostulacion {
                                     * otro caso. Escrito aquí y no en el panel por lo mismo que
                                     * {@code porQueSinPretension}: la regla vive en un solo sitio.
                                     */
-                                   String porQueEsperaElPase) {}
+                                   String porQueEsperaElPase,
+                                   /**
+                                    * Si quien mira puede reabrirla: no continúa por un
+                                    * requisito indispensable que el candidato no marcó al
+                                    * postular, su vacante sigue publicada y quien mira puede
+                                    * mover postulaciones de esa vacante. Una pista para pintar
+                                    * el botón «Reabrir», como las demás; la defensa es el
+                                    * endpoint de la reapertura.
+                                    */
+                                   boolean puedeReabrir) {}
 
     public record PasoHistorial(String estadoAnterior, String estadoNuevo, Long usuarioId,
                                 boolean fueElSistema, boolean fuePorLote, String motivo,
@@ -131,6 +140,15 @@ public final class DtosPostulacion {
      * cierre, como cualquier evaluación del Perfil Integral.
      */
     public record ReabrirEvaluacion(@NotBlank String motivo) {}
+
+    /**
+     * Reabrir una postulación cerrada por un requisito indispensable no marcado. El motivo es
+     * obligatorio: queda en el historial de la ficha y en la auditoría.
+     */
+    public record ReabrirPorRequisito(@NotBlank String motivo) {}
+
+    /** La postulación ya reabierta: el estado en que quedó y su nombre, para pintarlo sin otra vuelta. */
+    public record PostulacionReabierta(Long id, String estado, String estadoNombre) {}
 
     public record ConteoEmbudo(Map<String, Long> porEstado) {}
 

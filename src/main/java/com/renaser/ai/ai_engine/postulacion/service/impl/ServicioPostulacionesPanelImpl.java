@@ -164,7 +164,21 @@ public class ServicioPostulacionesPanelImpl implements ServicioPostulacionesPane
                 laVacante != null && laVacante.getEliminadaEn() == null
                         && quienPuedeContratar.puede(quien, p, suEstado != null && suEstado.isEsFinal()),
                 vinculo.colaboradorId(), vinculo.puedeDarDeAlta(), vinculo.puedeVerColaborador(),
-                umbral.porQueEspera(p, laVacante));
+                umbral.porQueEspera(p, laVacante),
+                puedeReabrir(quien, p, laVacante));
+    }
+
+    /**
+     * El botón «Reabrir» de la ficha: la regla de {@link ReaperturaPorRequisito#cabe}, el permiso
+     * de mover y que su alcance llegue a esta vacante. Lo mismo que el endpoint exige, para que
+     * el botón no aparezca donde el clic acabaría en un 409 o un 404.
+     */
+    private boolean puedeReabrir(ContextoUsuario quien, Postulacion p, Vacante laVacante) {
+        String alcance = quien.alcance(ReaperturaPorRequisito.PERMISO);
+        return alcance != null
+                && ReaperturaPorRequisito.cabe(p, laVacante)
+                && alcanceVacante.alcanzaALaVacante(quien,
+                        FiltroAlcance.desde(alcance, quien.usuarioId()), laVacante);
     }
 
     /**

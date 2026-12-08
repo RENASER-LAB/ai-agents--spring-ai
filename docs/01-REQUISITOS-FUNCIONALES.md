@@ -471,6 +471,11 @@ archiva (RF-14c); no se elimina.
 Son lo único que puede detener una postulación sin que intervenga una persona, y se guarda la
 regla exacta que se aplicó.
 
+**RF-16a** (diciembre de 2026) Quien puede mover postulaciones de una vacante puede **reabrir** la
+de alguien que quedó fuera por no marcar un requisito indispensable, con un motivo obligatorio,
+mientras la vacante siga publicada. La postulación sigue como si hubiera cumplido al postular y el
+candidato recibe un correo. Ningún otro cierre se reabre.
+
 ---
 
 # 3. Radar de Talento

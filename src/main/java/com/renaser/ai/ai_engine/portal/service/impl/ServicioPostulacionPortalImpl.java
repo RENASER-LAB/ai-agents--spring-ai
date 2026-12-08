@@ -9,7 +9,6 @@ import com.renaser.ai.ai_engine.consentimiento.service.TextosDeConsentimiento;
 import com.renaser.ai.ai_engine.notificacion.service.ServicioCorreo;
 import com.renaser.ai.ai_engine.organizacion.entity.Organizacion;
 import com.renaser.ai.ai_engine.organizacion.repository.OrganizacionRepository;
-import com.renaser.ai.ai_engine.perfilintegral.service.ServicioEvaluacion;
 import com.renaser.ai.ai_engine.portal.dto.DtosPortal;
 import com.renaser.ai.ai_engine.whatsapp.dto.DtosWhatsapp;
 import com.renaser.ai.ai_engine.portal.dto.DtosPortal.MiPostulacion;
@@ -32,10 +31,8 @@ import com.renaser.ai.ai_engine.usuario.entity.Persona;
 import com.renaser.ai.ai_engine.usuario.entity.Usuario;
 import com.renaser.ai.ai_engine.usuario.repository.PersonaRepository;
 import com.renaser.ai.ai_engine.usuario.repository.UsuarioRepository;
-import com.renaser.ai.ai_engine.vacante.entity.Puesto;
 import com.renaser.ai.ai_engine.vacante.entity.RequisitoObjetivo;
 import com.renaser.ai.ai_engine.vacante.entity.Vacante;
-import com.renaser.ai.ai_engine.vacante.repository.PuestoRepository;
 import com.renaser.ai.ai_engine.vacante.repository.RequisitoObjetivoRepository;
 import com.renaser.ai.ai_engine.vacante.repository.VacanteRepository;
 import com.renaser.ai.ai_engine.vacante.service.Remuneracion;
@@ -76,9 +73,7 @@ public class ServicioPostulacionPortalImpl implements ServicioPostulacionPortal 
     private final UsuarioRepository usuarios;
     private final ConsentimientoRepository consentimientos;
     private final VacanteRepository vacantes;
-    private final PuestoRepository puestos;
     private final RequisitoObjetivoRepository requisitos;
-    private final ServicioEvaluacion evaluaciones;
     private final PostulacionRepository postulaciones;
     private final TransicionEstadoRepository transiciones;
     private final EstadoPostulacionRepository estados;
@@ -87,7 +82,9 @@ public class ServicioPostulacionPortalImpl implements ServicioPostulacionPortal 
     private final MaquinaEstados maquina;
     private final com.renaser.ai.ai_engine.perfil.service.ServicioPropuestaPerfil propuestaPerfil;
     private final com.renaser.ai.ai_engine.perfil.service.ServicioLecturaCv lecturaCv;
-    private final com.renaser.ai.ai_engine.ai.service.ColaCalificacionIa colaIa;
+    // Lo que sigue a cumplir los requisitos: entrar al Perfil Integral. Compartido con la
+    // reapertura por requisito del panel, para que los dos caminos no se separen.
+    private final com.renaser.ai.ai_engine.postulacion.service.TrasLosRequisitos trasLosRequisitos;
     private final AlmacenArchivos almacen;
     private final com.renaser.ai.ai_engine.archivo.repository.ArchivoRepository archivos;
     private final com.renaser.ai.ai_engine.perfil.repository.PerfilCandidatoRepository perfiles;
@@ -312,56 +309,11 @@ public class ServicioPostulacionPortalImpl implements ServicioPostulacionPortal 
             String reglas = String.join(" · ", incumplidos.stream().map(RequisitoObjetivo::getRegla).toList());
             maquina.transicionar(postulacion, "NO_CONTINUA", null,
                     "Requisito objetivo no cumplido: " + reglas, true, false, "REQUISITO_OBJETIVO");
-        } else if (!vacante.isAplicaEvaluacion()) {
-            // Esta vacante no lleva banco de preguntas: no hay nada que el candidato deba
-            // responder en el Perfil Integral. Va directo a la bandeja del equipo, que
-            // decide a quién invitar a la prueba del puesto — su única evaluación.
-            maquina.transicionar(postulacion, "PERFIL_POR_CONFIRMAR", null, null, true, false, null);
-
-            /*
-             * Y si además la vacante califica sola, se le pide la nota del currículum ya.
-             *
-             * ⚠️ **Solo aquí, en la rama sin banco, y hay dos razones.**
-             *
-             * La primera es que aquí no hay nada que esperar: el candidato ya hizo todo lo
-             * que tenía que hacer. En una vacante CON banco le toca responderlo, y calificar
-             * ahora le armaría el retrato con el currículum a solas y lo mandaría a «por
-             * confirmar» antes de que contestara una sola pregunta.
-             *
-             * La segunda es el sitio exacto dentro del método: va DESPUÉS de comprobar los
-             * requisitos indispensables. A quien no los cumple se le acaba de cerrar la
-             * postulación unas líneas más arriba, y calificarle el currículum sería pagar el
-             * modelo por alguien que ya está fuera.
-             */
-            if (vacante.isCalificacionAutomatica()) {
-                // Y aquí se queda, en «por confirmar», hasta que esa nota termine: el pase a la
-                // prueba la mira y exige que llegue a la mínima de la vacante (V72). Lo da
-                // PaseAutomatico al cerrarse el Perfil Integral.
-                colaIa.encolarCribaCv(postulacion.getId());
-            }
         } else {
-            // Su evaluación se crea aquí, no cuando entre a responderla: así queda atada a la
-            // versión del banco que estaba publicada el día que postuló. Sin esto la
-            // postulación quedaría esperando algo que el candidato no tendría cómo hacer.
-            if (vacante.tienePreguntasPropias()) {
-                // Las preguntas propias de la vacante (V66): se le fija la versión publicada
-                // de la vacante y queda atado a ella (RF-138).
-                postulacion.setEvaluacionId(evaluaciones.crearDePreguntasPropias(
-                        organizacionDeLaVacante, quien.usuarioId(), vacante.getId()));
-            } else {
-                Puesto puesto = puestos.findById(vacante.getPuestoId())
-                        .orElseThrow(() -> new IllegalStateException(
-                                "La vacante apunta a un puesto que no existe"));
-                // Con la versión fija de la vacante, si es una vieja que leía el banco de
-                // RENASER (V74): rinde la misma que los de antes.
-                postulacion.setEvaluacionId(evaluaciones.crearAlPostular(
-                        organizacionDeLaVacante, quien.usuarioId(),
-                        vacante.getPlantillaEvaluacionId(), puesto.getNivelPuestoCodigo(),
-                        vacante.getVersionBancoFijaId()));
-            }
-            postulaciones.save(postulacion);
-
-            maquina.transicionar(postulacion, "PERFIL_TURNO_CANDIDATO", null, null, true, false, null);
+            // Cumple: entra al Perfil Integral. Es el mismo camino que sigue quien el equipo
+            // reabre desde el panel tras marcar mal un requisito, y por eso vive en un solo
+            // sitio: ver TrasLosRequisitos.
+            trasLosRequisitos.seguir(postulacion, vacante);
         }
         // Con WhatsApp encendido para la cuenta (V92), esta postulación queda vinculada sin que haga
         // nada. Después del commit y sin frenar nada: si el bot no contesta, queda para el sondeo.

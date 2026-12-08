@@ -385,6 +385,45 @@ class ServicioPostulacionesPanelImplTest {
         assertThat(servicio.ficha(talento, 1L).puedeMoverPostulacion()).isTrue();
     }
 
+    @Test
+    @DisplayName("La ficha dice si se puede reabrir: solo cerrada por requisito, vacante publicada, con permiso y alcance")
+    void laFichaDiceSiSePuedeReabrir() {
+        // Como «puedeMover», es la pista para pintar el botón «Reabrir»; la defensa es el
+        // endpoint. Tiene que decir que no en todo lo que el endpoint rechazaría.
+        Postulacion p = postulacion(1L, 901L, VACANTE);
+        p.setEstadoCodigo("NO_CONTINUA");
+        p.setMotivoCierre("REQUISITO_OBJETIVO");
+        Vacante publicada = vacante();
+        publicada.setEstado("PUBLICADA");
+        when(alcanceVacante.laPostulacionVisible(any(), eq(1L), eq("abrir_ficha_candidato")))
+                .thenReturn(p);
+        when(usuarios.findById(901L)).thenReturn(Optional.of(
+                com.renaser.ai.ai_engine.usuario.entity.Usuario.builder()
+                        .id(901L).organizacionId(ORGANIZACION).correo("ana@correo.pe").build()));
+        when(vacantes.findById(VACANTE)).thenReturn(Optional.of(publicada));
+        when(estados.findById("NO_CONTINUA")).thenReturn(Optional.of(EstadoPostulacion.builder()
+                .codigo("NO_CONTINUA").nombre("No continúa").esperaA("NADIE").esFinal(true).build()));
+        when(cvs.findByPostulacionId(1L)).thenReturn(Optional.empty());
+        ContextoUsuario talento = new ContextoUsuario(10L, 20L, ORGANIZACION, "EQUIPO",
+                List.of(1L), Map.of("mover_postulacion", "TODO"));
+        when(alcanceVacante.alcanzaALaVacante(eq(talento), any(), eq(publicada))).thenReturn(true);
+
+        assertThat(servicio.ficha(talento, 1L).puedeReabrir()).isTrue();
+        assertThat(servicio.ficha(quien, 1L).puedeReabrir())
+                .as("sin mover_postulacion no se pinta").isFalse();
+
+        p.setMotivoCierre("DECISION_PERSONA");
+        assertThat(servicio.ficha(talento, 1L).puedeReabrir()).as("otro cierre").isFalse();
+
+        p.setMotivoCierre("REQUISITO_OBJETIVO");
+        publicada.setEstado("CERRADA");
+        assertThat(servicio.ficha(talento, 1L).puedeReabrir()).as("vacante cerrada").isFalse();
+
+        publicada.setEstado("PUBLICADA");
+        when(alcanceVacante.alcanzaALaVacante(eq(talento), any(), eq(publicada))).thenReturn(false);
+        assertThat(servicio.ficha(talento, 1L).puedeReabrir()).as("vacante ajena").isFalse();
+    }
+
     /** El montaje mínimo para que la ficha de esa postulación se pueda armar. */
     private void prepararLaFichaDe(long postulacionId) {
         Postulacion p = postulacion(postulacionId, 901L, VACANTE);
