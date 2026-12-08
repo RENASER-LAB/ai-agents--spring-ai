@@ -165,7 +165,7 @@ dormida**: no emite tokens ni alimenta ningún dato hoy.
 
 **Ese es el recorrido completo, y desde el 25/11/2026 (`V95`) cada vacante arma el suyo** (RF-08b):
 el Perfil Integral va siempre primero y las demás etapas se encienden, se apagan y se ordenan en
-la configuración de la vacante. Una vacante nueva nace con Perfil Integral → Prueba del puesto →
+la configuración de la vacante, con la decisión, si está, siempre la última (`V98`). Una vacante nueva nace con Perfil Integral → Prueba del puesto →
 Decisión.
 
 **Los pesos de la nota final** son iguales para los tres niveles de puesto:
@@ -345,7 +345,9 @@ Tecnología/Producto, Creativo/Experiencia, Talento/Personas y Seguridad crític
 fecha toda vacante recorría las mismas cinco, en el mismo orden.
 
 - **El Perfil Integral es fijo y va siempre primero.** La prueba del puesto, la simulación de
-  trabajo, la validación práctica y la decisión son opcionales y se pueden reordenar. Cada etapa
+  trabajo, la validación práctica y la decisión son opcionales y se pueden reordenar, salvo la
+  decisión, que si está va siempre la última (04/12/2026, `V98`): en medio decidiría con notas a
+  medias. Cada etapa
   lleva una explicación corta, que Talento lee junto a su nombre al configurar la vacante.
 - **Una vacante nueva nace con Perfil Integral → Prueba del puesto → Decisión.** Las que ya
   existían quedaron con las cinco, en el orden de siempre: nadie en proceso notó el cambio.

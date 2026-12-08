@@ -1,8 +1,8 @@
 # La Decisión, si está, va siempre al final
-Estado: lista para implementar
+Estado: TERMINADO
 
 Escrita el 04/12/2026 contra `origin/main` (backend con migraciones hasta la V97). Ajusta una regla
-de [Cada vacante con sus etapas](../Done/etapas-por-vacante/spec.md) (V95), ya en producción.
+de [Cada vacante con sus etapas](etapas-por-vacante/spec.md) (V95), ya en producción.
 
 ## Objetivo
 
