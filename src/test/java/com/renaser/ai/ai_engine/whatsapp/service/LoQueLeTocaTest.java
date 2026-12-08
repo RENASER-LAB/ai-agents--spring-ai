@@ -97,8 +97,7 @@ class LoQueLeTocaTest {
         assertThat(accion.entregarAntesDe()).isNull();
         assertThat(accion.enlace()).isEqualTo(MIS_PROCESOS);
         assertThat(accion.zonaHoraria()).isEqualTo("America/Lima");
-        assertThat(accion.instrucciones())
-                .isEqualTo(TextosDelMomento.de("PRUEBA_TURNO_CANDIDATO", "PRUEBA_PROPIA", false).texto());
+        assertThat(accion.instrucciones()).isEqualTo(LoQueLeToca.CRONOMETRADA_HABILITADA);
         assertThat(accion.ingreso()).contains("correo y contraseña").contains("«Mis procesos»");
     }
 
@@ -223,7 +222,7 @@ class LoQueLeTocaTest {
         assertThat(accion.modalidad()).isEqualTo("CRONOMETRADA");
         assertThat(accion.duracionMinutos()).isEqualTo(60);
         assertThat(accion.empezarAntesDe()).isEqualTo(cierre);
-        assertThat(accion.instrucciones()).isEqualTo(TextosDelMomento.CUESTIONARIO_LISTO.texto());
+        assertThat(accion.instrucciones()).isEqualTo(LoQueLeToca.CUESTIONARIO_HABILITADO);
     }
 
     @Test
@@ -239,6 +238,7 @@ class LoQueLeTocaTest {
         assertThat(sinEmpezar.empezarAntesDe()).isEqualTo(cierre);
         assertThat(sinEmpezar.entregarAntesDe()).isEqualTo(cierre);
         assertThat(sinEmpezar.duracionMinutos()).isNull();
+        assertThat(sinEmpezar.instrucciones()).isEqualTo(LoQueLeToca.EVALUACION_HABILITADA);
 
         when(evaluaciones.findById(80L)).thenReturn(Optional.of(Evaluacion.builder().id(80L)
                 .estado("EN_CURSO").iniciadaEn(inicio).venceEn(cierre).build()));
@@ -246,7 +246,7 @@ class LoQueLeTocaTest {
         assertThat(empezada.estado()).isEqualTo("EN_CURSO");
         assertThat(empezada.iniciadaEn()).isEqualTo(inicio);
         assertThat(empezada.entregarAntesDe()).isEqualTo(cierre);
-        assertThat(empezada.instrucciones()).contains("Puedes salir y volver");
+        assertThat(empezada.instrucciones()).isEqualTo(LoQueLeToca.EVALUACION_HABILITADA);
     }
 
     @ParameterizedTest(name = "{0}")
@@ -268,8 +268,20 @@ class LoQueLeTocaTest {
         assertThat(accion.empezarAntesDe()).isNull();
         assertThat(accion.iniciadaEn()).isNull();
         assertThat(accion.entregarAntesDe()).isNull();
+        assertThat(accion.instrucciones()).isEqualTo(LoQueLeToca.SIMULACION_HABILITADA);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"PERFIL_TURNO_CANDIDATO", "PRUEBA_TURNO_CANDIDATO", "SIMULACION_TURNO_CANDIDATO",
+            "VALIDACION_TURNO_CANDIDATO", "DECISION_TURNO_CANDIDATO"})
+    @DisplayName("Qué te toca no repite la línea de la situación: el bot pinta las dos juntas")
+    void queTeTocaNoRepiteLaSituacion(String estado) {
+        Accion accion = acciones.de(en(estado), propia(), ahora, MIS_PROCESOS);
+
+        assertThat(accion).isNotNull();
         assertThat(accion.instrucciones())
-                .isEqualTo(TextosDelMomento.de("SIMULACION_TURNO_CANDIDATO", null, false).texto());
+                .isNotEqualTo(TextosDelMomento.de(estado, null, false).texto())
+                .isNotEqualTo(TextosDelMomento.de(estado, "CUESTIONARIO_TECNICO", false).texto());
     }
 
     @Test
