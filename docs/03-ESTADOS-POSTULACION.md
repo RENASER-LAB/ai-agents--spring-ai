@@ -20,8 +20,9 @@ del puesto cronometrada, asiste a una simulación de trabajo y trabaja un period
 práctica. Al final, una persona decide.
 
 **Ese es el recorrido completo.** Desde el 25/11/2026 (`V95`) cada vacante elige cuáles de esas
-etapas recorre y en qué orden, con el Perfil Integral siempre primero, y la etapa siguiente de cada
-candidato sale del recorrido de su vacante. Ver «Cada vacante con sus etapas», más abajo.
+etapas recorre y en qué orden, con el Perfil Integral siempre primero y, desde la `V98`, la
+decisión siempre última si la vacante la tiene; la etapa siguiente de cada candidato sale del
+recorrido de su vacante. Ver «Cada vacante con sus etapas», más abajo.
 
 El detalle está en [Requisitos funcionales](01-REQUISITOS-FUNCIONALES.md).
 
@@ -312,8 +313,14 @@ entonces cada vacante guarda **su recorrido**: la lista ordenada de las etapas q
 | Prueba del puesto | Sí | Sí |
 | Simulación de trabajo | Sí | No |
 | Validación práctica | Sí | No |
-| Decisión | Sí | Sí |
+| Decisión | Se quita, pero no se mueve: si está, va siempre última (`V98`) | Sí |
 
+- **El orden tiene dos topes, y los marca el catálogo**: el Perfil Integral abre siempre el
+  recorrido (`etapa.fija_primera`) y la Decisión, si la vacante la tiene, lo cierra
+  (`etapa.fija_ultima`, desde la `V98`, 04/12/2026). En medio decidiría con notas a medias y las
+  etapas siguientes nunca se harían, así que un recorrido con la Decisión en medio se rechaza al
+  guardar sin cambiar nada. La Decisión sigue siendo opcional: un recorrido sin ella es válido. Los
+  recorridos que ya estaban guardados no se tocaron: ninguno la tenía en medio.
 - **Se elige en la configuración de la vacante y lo fija el primer postulante.** Con una
   postulación de cualquier estado, o con la vacante cerrada o archivada, las etapas ya no cambian.
   Las vacantes que ya existían quedaron con las cinco, en el orden de siempre: nadie que estuviera
@@ -354,8 +361,9 @@ estados ni el pase automático se tocan. En este orden:
    **antes** que EX: el bot rechaza un contexto que trae un código que no conoce.
 2. **Una migración** registra la etapa en `etapa` —código, nombre, `orden`, su explicación en
    `descripcion`, que es obligatoria (la base rechaza una etapa sin ella), y `en_predeterminado`
-   si debe nacer en las vacantes nuevas; `fija_primera` queda en falso, solo la lleva el Perfil
-   Integral— y sus estados en `estado_postulacion`, con su etapa y su momento. Un estado nuevo
+   si debe nacer en las vacantes nuevas; `fija_primera` y `fija_ultima` quedan en falso: solo las
+   llevan el Perfil Integral y la Decisión, y la base no admite una segunda etapa con
+   `fija_ultima`— y sus estados en `estado_postulacion`, con su etapa y su momento. Un estado nuevo
    entra también en este documento: aquí está la lista de los que pueden existir.
 3. **En el backend, una pieza que cumpla `DefinicionDeEtapa`** (`postulacion/service/`), como
    componente de Spring: su código; el momento por el que se entra, si no es el primero; si la

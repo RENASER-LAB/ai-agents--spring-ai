@@ -115,6 +115,9 @@ class FlujoEtapasPorVacanteIT {
         assertThat(codigos(panel.get("etapas")))
                 .containsExactly("PERFIL_INTEGRAL", "PRUEBA_PUESTO", "DECISION");
         assertThat(panel.at("/etapas/0/fija").asBoolean()).isTrue();
+        // La Decisión va siempre la última (V98): el recorrido lo cuenta al panel.
+        assertThat(panel.at("/etapas/2/fijaUltima").asBoolean()).isTrue();
+        assertThat(panel.at("/etapas/0/fijaUltima").asBoolean()).isFalse();
         assertThat(panel.at("/etapas/1/descripcion").asText())
                 .isEqualTo("La persona resuelve una tarea real del puesto, con tiempo límite. Se califica "
                         + "sola y tú la revisas antes de que avance.");
@@ -138,6 +141,12 @@ class FlujoEtapasPorVacanteIT {
         assertThat(catalogo.get(2).get("descripcion").asText()).startsWith("La persona elige un día");
         assertThat(catalogo.get(0).get("fijaPrimera").asBoolean()).isTrue();
         assertThat(catalogo.get(4).get("enPredeterminado").asBoolean()).isTrue();
+        assertThat(catalogo.get(4).get("fijaUltima").asBoolean()).isTrue();
+        assertThat(catalogo.get(0).get("fijaUltima").asBoolean()).isFalse();
+        // Tras la V98 la Decisión es la única etapa que va siempre la última (AC-03 de
+        // decision-siempre-al-final).
+        assertThat(jdbc.queryForList("select codigo from etapa where fija_ultima", String.class))
+                .containsExactly("DECISION");
     }
 
     // ============ Se cambia mientras no hay nadie ============
@@ -164,6 +173,36 @@ class FlujoEtapasPorVacanteIT {
 
     @Test
     @Order(3)
+    @DisplayName("La Decisión en medio es un 400 y no cambia nada; al final o sin ella se guarda (AC-01, AC-02 de decision-siempre-al-final)")
+    void laDecisionVaSiempreAlFinal() throws Exception {
+        List<String> antes = List.of("PERFIL_INTEGRAL", "SIMULACION", "PRUEBA_PUESTO", "DECISION");
+        String filas = "select etapa_codigo from vacante_etapa where vacante_id = ? order by orden";
+        String auditadas = "select count(*) from auditoria where accion = 'cambiar_etapas_vacante' "
+                + "and entidad_id = ?";
+        assertThat(jdbc.queryForList(filas, String.class, vacante)).isEqualTo(antes);
+        Long auditadasAntes = jdbc.queryForObject(auditadas, Long.class, vacante);
+
+        String error = etapas("[\"PERFIL_INTEGRAL\",\"DECISION\",\"SIMULACION\",\"PRUEBA_PUESTO\"]")
+                .andExpect(status().isBadRequest()).andReturn().getResponse()
+                .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(json.readTree(error).get("detail").asText())
+                .isEqualTo("El recorrido tiene que terminar en Decisión: va siempre última.");
+        assertThat(jdbc.queryForList(filas, String.class, vacante)).isEqualTo(antes);
+        assertThat(jdbc.queryForObject(auditadas, Long.class, vacante)).isEqualTo(auditadasAntes);
+
+        // Sin la Decisión vale: sigue siendo opcional.
+        etapas("[\"PERFIL_INTEGRAL\",\"SIMULACION\"]").andExpect(status().isOk());
+        assertThat(jdbc.queryForList(filas, String.class, vacante))
+                .containsExactly("PERFIL_INTEGRAL", "SIMULACION");
+
+        // Y al final, como siempre.
+        etapas("[\"PERFIL_INTEGRAL\",\"SIMULACION\",\"PRUEBA_PUESTO\",\"DECISION\"]")
+                .andExpect(status().isOk());
+        assertThat(jdbc.queryForList(filas, String.class, vacante)).isEqualTo(antes);
+    }
+
+    @Test
+    @Order(4)
     @DisplayName("Sin el permiso de configurarla, cambiar las etapas responde 403")
     void sinPermiso403() throws Exception {
         String soloMira = cuentaConRol("os-solo-mira-v95", "SOLO_MIRA_V95", "ver_vacantes");
@@ -173,7 +212,7 @@ class FlujoEtapasPorVacanteIT {
     }
 
     @Test
-    @Order(4)
+    @Order(5)
     @DisplayName("Perfil → Decisión se publica sin prueba (AC-02)")
     void sinPruebaSePublica() throws Exception {
         etapas("[\"PERFIL_INTEGRAL\",\"DECISION\"]").andExpect(status().isOk());
@@ -192,7 +231,7 @@ class FlujoEtapasPorVacanteIT {
     // ============ El primer postulante ============
 
     @Test
-    @Order(5)
+    @Order(6)
     @DisplayName("Con el primer postulante las etapas quedan fijas: el PUT responde 409 (AC-05)")
     void conElPrimeroQuedanFijas() throws Exception {
         postular("pia");
@@ -203,7 +242,7 @@ class FlujoEtapasPorVacanteIT {
     }
 
     @Test
-    @Order(6)
+    @Order(7)
     @DisplayName("Con «Calificar y avanzar sola», del Perfil pasa a «Decisión · por confirmar» y no se crea ninguna prueba (AC-07, AC-14)")
     void delPerfilALaDecision() throws Exception {
         assertThat(estado()).isEqualTo("PERFIL_POR_CONFIRMAR");
@@ -230,7 +269,7 @@ class FlujoEtapasPorVacanteIT {
     }
 
     @Test
-    @Order(7)
+    @Order(8)
     @DisplayName("El candidato ve dos etapas en su proceso, en el orden de la vacante (AC-13)")
     void elPortalVeSuRecorrido() throws Exception {
         JsonNode mias = respuesta(conTokenGet("/api/v1/portal/postulaciones", tokenCandidato));
@@ -239,7 +278,7 @@ class FlujoEtapasPorVacanteIT {
     }
 
     @Test
-    @Order(8)
+    @Order(9)
     @DisplayName("La Decisión propone con el Perfil pesando 100: no le falta nada (AC-11)")
     void laDecisionNoEsperaEtapasQueNoTiene() throws Exception {
         JsonNode semaforo = respuesta(conTokenGet("/api/v1/panel/postulaciones/" + postulacion + "/semaforo",
@@ -252,8 +291,8 @@ class FlujoEtapasPorVacanteIT {
     // ============ Los muros de la base ============
 
     @Test
-    @Order(9)
-    @DisplayName("La base rechaza una etapa sin explicación y el Perfil fuera del primer lugar (AC-18)")
+    @Order(10)
+    @DisplayName("La base rechaza una etapa sin explicación, el Perfil fuera del primer lugar (AC-18) y una segunda etapa que vaya siempre la última")
     void losMurosDeLaBase() throws Exception {
         assertThatThrownBy(() -> jdbc.update(
                 "insert into etapa (codigo, nombre, orden) values ('ENTREVISTA', 'Entrevista', 6)"))
@@ -267,6 +306,11 @@ class FlujoEtapasPorVacanteIT {
         assertThatThrownBy(() -> jdbc.update(
                 "insert into vacante_etapa (vacante_id, etapa_codigo, orden) values (?, 'PERFIL_INTEGRAL', 2)",
                 otra)).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+
+        // Como máximo una etapa del catálogo va siempre la última (V98).
+        assertThatThrownBy(() -> jdbc.update("insert into etapa (codigo, nombre, orden, descripcion, fija_ultima) "
+                + "values ('ENTREVISTA', 'Entrevista', 6, 'Una charla con el área.', true)"))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
     }
 
     // ============ ayudas ============

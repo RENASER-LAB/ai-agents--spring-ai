@@ -23,7 +23,7 @@ Sirve para tres cosas:
 - **Entender el sistema.** Un modelo de datos bien contado explica el negocio mejor que
   cualquier otro documento.
 
-**La base ya está construida.** Las migraciones `V1` a `V80`, de la `V84` a la `V86`, la `V89`, de la `V92` a la `V95` y la `V97` viven en
+**La base ya está construida.** Las migraciones `V1` a `V80`, de la `V84` a la `V86`, la `V89`, de la `V92` a la `V95`, la `V97` y la `V98` viven en
 `src/main/resources/db/migration` —**135 tablas de este módulo**, 138 en la base contando la de
 Flyway y las dos del motor de agentes— y Flyway es el dueño del esquema. Cambiar algo de aquí
 ya cuesta una migración nueva, y **una migración aplicada no se edita nunca**: se escribe otra
@@ -374,6 +374,12 @@ toca ninguna tabla que existía ni ninguna fila: nace vacía, y el historial de 
 carga después por la API, marcado como histórico. Ver «Las invitaciones desde Drive», más abajo, y
 [el contrato](CONTRATO-RECORDATORIOS-A-INVITADOS.md).
 
+La `V98` (04/12/2026) trae **la Decisión siempre al final**: el catálogo `etapa` suma
+`fija_ultima`, en verdadero solo para la Decisión, y un índice único parcial que no deja marcar
+una segunda etapa. La Decisión sigue siendo opcional, pero si una vacante la tiene va la última. No
+toca `vacante_etapa`: ningún recorrido guardado la tenía en medio. Ver «Vacantes», más abajo, y
+«Cada vacante con sus etapas» en [Estados de la postulación](03-ESTADOS-POSTULACION.md).
+
 La `V54` (14/09/2026) **no añade ninguna tabla y cambia quién firma qué**. Hasta ella había dos
 tipos de texto —`PROCESO` y `FUTUROS_CONTACTOS`— y el de la cuenta usaba el primero, que habla de
 «esta vacante» cuando al registrarse todavía no hay ninguna: quien luego postulaba a una vacante
@@ -451,7 +457,7 @@ interesa para otra).
 
 Ese es el recorrido completo. **Desde la `V95` cada vacante elige el suyo**: el Perfil Integral va
 siempre primero y las demás etapas, la decisión incluida, se encienden, se apagan y se ordenan
-hasta que llega el primer postulante. Los pesos de la tabla se reparten entre las etapas que la
+hasta que llega el primer postulante. Desde la `V98` la decisión, si está, va siempre la última. Los pesos de la tabla se reparten entre las etapas que la
 vacante tiene.
 
 Los puestos se agrupan en tres **niveles** —Dirección, Coordinación y Ejecución— y siete
@@ -1003,7 +1009,8 @@ mínima no hace nada. Quien no llega se queda en «por confirmar»: ninguna nota
 qué etapa pasa lo dice `vacante_etapa`: la que sigue al Perfil Integral.
 
 **Qué etapas recorre la vacante lo dice `vacante_etapa`** (`V95`), una fila por etapa con su
-`orden` (1, 2, 3…). El Perfil Integral va siempre en el 1, y ni la vacante ni el orden se repiten.
+`orden` (1, 2, 3…). El Perfil Integral va siempre en el 1, la Decisión, si está, en el último
+(`V98`), y ni la vacante ni el orden se repiten.
 Una vacante nueva recibe al crearse las etapas `en_predeterminado` del catálogo, en el orden de
 `etapa.orden`; mientras no tenga ninguna postulación —de cualquier estado— y no esté cerrada ni
 archivada, el servicio reescribe sus filas cada vez que Talento cambia el recorrido. Después ya no
@@ -1419,7 +1426,7 @@ las preguntas de la conversación final.
 | Tabla | Para qué existe | Columnas que importan |
 |---|---|---|
 | `validacion` | El periodo de trabajo | postulacion_id, modalidad, tipo_vinculacion, dias, inicio_en, fin_en, estado, habilitada_por_usuario_id |
-| `etapa` | Las cinco etapas del embudo, el catálogo del que cada vacante elige las suyas. Desde la `V95`, con su explicación obligatoria y dos marcas: cuál va siempre primera y cuáles forman el recorrido con el que nace una vacante | codigo, nombre, orden, descripcion, fija_primera, en_predeterminado |
+| `etapa` | Las cinco etapas del embudo, el catálogo del que cada vacante elige las suyas. Desde la `V95`, con su explicación obligatoria y dos marcas: cuál va siempre primera y cuáles forman el recorrido con el que nace una vacante. Desde la `V98`, una tercera: cuál va siempre la última si el recorrido la tiene | codigo, nombre, orden, descripcion, fija_primera, fija_ultima, en_predeterminado |
 | `nota_etapa` | La nota de cada etapa, atada a la versión de pesos con que se calculó | postulacion_id, etapa_codigo, puntaje, version_pesos_id |
 | `decision` | El semáforo final | postulacion_id, semaforo, nota_global, version_pesos_id, decidida_por_usuario_id, motivo |
 | `barrera_detectada` | Una barrera crítica encontrada en un candidato concreto | postulacion_id, barrera_critica_id, explicacion, ejecucion_ia_id, confirmada_por_usuario_id |
@@ -1957,6 +1964,9 @@ cuáles sí, porque las que no, hay que probarlas en el código.
   espacios; en `vacante_etapa` una etapa va una vez por vacante, un lugar lo ocupa una sola etapa,
   el `orden` es mayor que cero, y un trigger impide que la etapa `fija_primera` —el Perfil
   Integral— quede en un lugar distinto del 1.
+- **Una sola etapa del catálogo va siempre la última** (`V98`): el índice único parcial
+  `etapa_una_sola_fija_ultima` (sobre `fija_ultima`, solo donde es verdadera) rechaza marcar una
+  segunda.
 - **Una invitación de Drive por archivo y por correo en cada vacante** (`V97`): el correo en
   minúsculas y sin espacios, el celular en E.164 o vacío, la plataforma `INDEED`, `BUMERAN`,
   `OTRA` o vacía, y el estado, uno de los ocho. Una `DESCARTADA` lleva uno de sus cinco motivos;
@@ -2041,7 +2051,9 @@ cuáles sí, porque las que no, hay que probarlas en el código.
   un CHECK con la fecha de hoy no es inmutable, y una copia restaurada años después podría rechazar
   filas que valían al guardarse.
 - **Las reglas del recorrido de una vacante** (`V95`): que empiece por el Perfil Integral, sin
-  etapas repetidas y con códigos del catálogo —400 con lo que falla—; que no cambie desde la
+  etapas repetidas y con códigos del catálogo, y desde la `V98` que, si tiene la etapa
+  `fija_ultima` —la Decisión—, termine en ella —400 con lo que falla; para la Decisión no hay
+  trigger como el del Perfil Integral—; que no cambie desde la
   primera postulación ni con la vacante cerrada o archivada —409—; que nadie se mueva a una etapa
   que su vacante no tiene; y que **toda etapa del catálogo tenga su pieza en el código**
   (`DefinicionDeEtapa`): si falta, la aplicación no arranca. Dependen de otras filas y del
@@ -2132,7 +2144,7 @@ Datos que se cargan con la primera migración, no a mano:
   área, dirección y administrador. Es como arranca el sistema, no cómo queda para siempre
 - Las **22 dimensiones**, con cuáles de ellas son obligatorias
 - Las **cinco etapas** —desde la `V95`, con su explicación y sus marcas de fija y de
-  predeterminada—, los **tres niveles** y las **siete familias**
+  predeterminada; desde la `V98`, también la de siempre última—, los **tres niveles** y las **siete familias**
 - El **ubigeo**: los **25 departamentos**, las **196 provincias** y la fila `EXT`, «Fuera del
   Perú». **Los distritos no están sembrados** —serían el nivel 3, y son otras 1874 filas—: el
   árbol los admite el día que hagan falta sin migrar nada

@@ -126,7 +126,9 @@ public class RecorridoDeLaVacante {
      * Qué falla en un recorrido pedido, dicho para quien lo pidió, o {@code null} si vale.
      *
      * <p>Vale cualquier lista que empiece por la etapa fija, sin repetidas y con códigos del
-     * catálogo. El Perfil Integral solo también vale. No hay reglas de orden entre las demás.
+     * catálogo. El Perfil Integral solo también vale. La etapa que va siempre la última (la
+     * Decisión, V98) es opcional, pero si está, cierra la lista. No hay reglas de orden entre las
+     * demás.
      */
     public static String queFalla(List<String> pedido, List<Etapa> catalogo) {
         if (pedido == null || pedido.isEmpty()) {
@@ -153,10 +155,27 @@ public class RecorridoDeLaVacante {
             return "Cada etapa va una sola vez en el recorrido, y se repite: "
                     + String.join(", ", repetidas) + ".";
         }
+        return queFallaEnElOrden(pedido, catalogo);
+    }
+
+    /**
+     * Las etapas con sitio fijo, en un recorrido sin repetidas y con códigos del catálogo: la que va
+     * siempre primera abre la lista y la que va siempre última, si está, la cierra.
+     */
+    private static String queFallaEnElOrden(List<String> pedido, List<Etapa> catalogo) {
+        String primera = pedido.get(0);
         for (Etapa etapa : catalogo) {
-            if (etapa.isFijaPrimera() && !etapa.getCodigo().equals(pedido.get(0))) {
+            if (etapa.isFijaPrimera() && !etapa.getCodigo().equals(primera)) {
                 return "El recorrido tiene que empezar por " + etapa.getNombre()
                         + ": va siempre primera.";
+            }
+        }
+        String ultima = pedido.get(pedido.size() - 1);
+        for (Etapa etapa : catalogo) {
+            if (etapa.isFijaUltima() && pedido.contains(etapa.getCodigo())
+                    && !etapa.getCodigo().equals(ultima)) {
+                return "El recorrido tiene que terminar en " + etapa.getNombre()
+                        + ": va siempre última.";
             }
         }
         return null;

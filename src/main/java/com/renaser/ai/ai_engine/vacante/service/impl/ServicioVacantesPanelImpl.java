@@ -2070,9 +2070,9 @@ public class ServicioVacantesPanelImpl implements ServicioVacantesPanel {
         List<EtapaDeLaVacante> etapas = new java.util.ArrayList<>();
         for (String codigo : codigos) {
             var etapa = catalogo.get(codigo);
-            etapas.add(etapa == null ? new EtapaDeLaVacante(codigo, codigo, "", false)
+            etapas.add(etapa == null ? new EtapaDeLaVacante(codigo, codigo, "", false, false)
                     : new EtapaDeLaVacante(codigo, etapa.getNombre(), etapa.getDescripcion(),
-                            etapa.isFijaPrimera()));
+                            etapa.isFijaPrimera(), etapa.isFijaUltima()));
         }
         return etapas;
     }
