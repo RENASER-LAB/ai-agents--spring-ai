@@ -14,7 +14,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * El bot falso contesta {@code /v1/ex/vinculaciones} como el de verdad (V92): valida el cuerpo,
- * apunta la llamada en su registro y sabe contestar {@code 404 SIN_CONVERSACION} o caído.
+ * apunta la llamada en su registro, sabe contestar {@code 404 SIN_CONVERSACION} o caído y dice si
+ * confirmó, como mucho una vez cada 24 h por número (spec 045 del CRM).
  */
 @DisplayName("El bot falso y las vinculaciones")
 class ClienteConversacionFalsoTest {
@@ -35,9 +36,10 @@ class ClienteConversacionFalsoTest {
     @Test
     @DisplayName("Vincula todas las que recibe, las devuelve y lo apunta en el registro del número")
     void vincula() {
-        List<String> vinculadas = bot.vincular(vinculacion("+51987654321", "ACTIVACION", dos()));
+        ClienteConversacion.VinculacionAceptada aceptada = bot.vincular(vinculacion("+51987654321", "ACTIVACION", dos()));
 
-        assertThat(vinculadas).containsExactly("pw_1", "pw_2");
+        assertThat(aceptada.postulaciones()).containsExactly("pw_1", "pw_2");
+        assertThat(aceptada.confirmacionEnviada()).isTrue();
         assertThat(bot.registroDe("+51987654321")).singleElement().satisfies(l -> {
             assertThat(l.tipo()).isEqualTo(ClienteConversacionFalso.VINCULACION);
             assertThat(l.cuerpo()).containsEntry("motivo", "ACTIVACION");
@@ -71,7 +73,7 @@ class ClienteConversacionFalsoTest {
         assertThatThrownBy(() -> bot.vincular(vinculacion("+51987654321", "NUEVA_POSTULACION", dos())))
                 .isInstanceOfSatisfying(FalloDelBot.class, f -> assertThat(f.esReintentable()).isTrue());
         bot.fallar(false);
-        assertThat(bot.vincular(vinculacion("+51987654321", "NUEVA_POSTULACION", dos()))).hasSize(2);
+        assertThat(bot.vincular(vinculacion("+51987654321", "NUEVA_POSTULACION", dos())).postulaciones()).hasSize(2);
     }
 
     @Test
@@ -84,8 +86,64 @@ class ClienteConversacionFalsoTest {
                     assertThat(f.codigo()).isEqualTo("SUPRIMIDO");
                 });
 
-        assertThat(bot.vincular(vinculacion("+51987654321", "ACTIVACION", dos()))).hasSize(2);
-        assertThat(bot.vincular(vinculacion("+51987654321", "NUEVA_POSTULACION", dos()))).hasSize(2);
+        assertThat(bot.vincular(vinculacion("+51987654321", "ACTIVACION", dos())).postulaciones()).hasSize(2);
+        assertThat(bot.vincular(vinculacion("+51987654321", "NUEVA_POSTULACION", dos())).postulaciones()).hasSize(2);
+    }
+
+    // ============ la confirmación: una cada 24 h por número (spec 045 del CRM) ============
+
+    @Test
+    @DisplayName("AC-07 · ACTIVACION confirma una vez; repetida antes de 24 h vincula igual sin confirmar, y pasadas las 24 h confirma otra vez")
+    void unaConfirmacionCada24Horas() {
+        assertThat(bot.vincular(vinculacion("+51987654321", "ACTIVACION", dos())).confirmacionEnviada()).isTrue();
+
+        ClienteConversacion.VinculacionAceptada otraVez = bot.vincular(vinculacion("+51987654321", "ACTIVACION", dos()));
+        assertThat(otraVez.postulaciones()).containsExactly("pw_1", "pw_2");
+        assertThat(otraVez.confirmacionEnviada()).isFalse();
+        // Otro número lleva su propia cuenta.
+        assertThat(bot.vincular(vinculacion("+51987654322", "ACTIVACION", dos())).confirmacionEnviada()).isTrue();
+
+        bot.confirmacionVieja("+51987654321");
+        assertThat(bot.vincular(vinculacion("+51987654321", "ACTIVACION", dos())).confirmacionEnviada()).isTrue();
+        assertThat(bot.vincular(vinculacion("+51987654321", "ACTIVACION", dos())).confirmacionEnviada()).isFalse();
+    }
+
+    @Test
+    @DisplayName("NUEVA_POSTULACION confirma solo a un número que nunca tuvo su confirmación; tras ella, ACTIVACION no repite en 24 h")
+    void laNuevaPostulacionConfirmaSoloAlNumeroNuevo() {
+        assertThat(bot.vincular(vinculacion("+51987654321", "NUEVA_POSTULACION", dos())).confirmacionEnviada()).isTrue();
+        assertThat(bot.vincular(vinculacion("+51987654321", "NUEVA_POSTULACION", dos())).confirmacionEnviada()).isFalse();
+        assertThat(bot.vincular(vinculacion("+51987654321", "ACTIVACION", dos())).confirmacionEnviada()).isFalse();
+
+        // Ya tuvo la suya, aunque sea de hace más de 24 h: una postulación nueva no confirma.
+        bot.confirmacionVieja("+51987654321");
+        assertThat(bot.vincular(vinculacion("+51987654321", "NUEVA_POSTULACION", dos())).confirmacionEnviada()).isFalse();
+    }
+
+    @Test
+    @DisplayName("Lo que falla no cuenta como confirmación: caído, 404 SIN_CONVERSACION o 409 SUPRIMIDO")
+    void loQueFallaNoConfirma() {
+        bot.fallar(true);
+        assertThatThrownBy(() -> bot.vincular(vinculacion("+51987654321", "ACTIVACION", dos())))
+                .isInstanceOf(FalloDelBot.class);
+        bot.fallar(false);
+        bot.sinConversacion("+51987654321", true);
+        assertThatThrownBy(() -> bot.vincular(vinculacion("+51987654321", "ACTIVACION", dos())))
+                .isInstanceOf(FalloDelBot.class);
+        bot.sinConversacion("+51987654321", false);
+        bot.suprimido("+51987654321", true);
+        assertThatThrownBy(() -> bot.vincular(vinculacion("+51987654321", "NUEVA_POSTULACION", dos())))
+                .isInstanceOf(FalloDelBot.class);
+
+        assertThat(bot.vincular(vinculacion("+51987654321", "ACTIVACION", dos())).confirmacionEnviada()).isTrue();
+    }
+
+    @Test
+    @DisplayName("olvidar() también olvida las confirmaciones")
+    void olvidarLasConfirmaciones() {
+        bot.vincular(vinculacion("+51987654321", "ACTIVACION", dos()));
+        bot.olvidar();
+        assertThat(bot.vincular(vinculacion("+51987654321", "ACTIVACION", dos())).confirmacionEnviada()).isTrue();
     }
 
     // ============ los recordatorios a invitados de Drive (V97) ============

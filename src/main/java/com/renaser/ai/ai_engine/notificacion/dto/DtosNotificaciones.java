@@ -10,11 +10,13 @@ public final class DtosNotificaciones {
 
     private DtosNotificaciones() {}
 
-    /** Los estados de WhatsApp de la cuenta, en el orden en que se deciden. */
+    /**
+     * Los estados de WhatsApp de la cuenta, en el orden en que se deciden. Desde el 09/12/2026
+     * (specs/Ready/whatsapp-con-un-interruptor.md) no hay mensaje que esperar: ni ESPERANDO ni
+     * NO_LLEGO.
+     */
     public static final String SIN_NUMERO = "SIN_NUMERO";
     public static final String ACTIVO = "ACTIVO";
-    public static final String ESPERANDO = "ESPERANDO";
-    public static final String NO_LLEGO = "NO_LLEGO";
     public static final String APAGADO = "APAGADO";
 
     /** Las tres situaciones del mensaje flotante, cada una con su título y su línea. */
@@ -22,9 +24,8 @@ public final class DtosNotificaciones {
     public static final String TRAS_BAJA = "TRAS_BAJA";
     public static final String CAMBIO_DE_NUMERO = "CAMBIO_DE_NUMERO";
 
-    /** Lo que contesta activar WhatsApp. */
+    /** Lo que contesta activar WhatsApp: con un clic, siempre. */
     public static final String ACTIVADO = "ACTIVADO";
-    public static final String POR_MENSAJE = "POR_MENSAJE";
 
     /**
      * {@code GET /api/v1/portal/notificaciones}: los tres canales, el mensaje flotante y si ya vio
@@ -39,16 +40,19 @@ public final class DtosNotificaciones {
      * WhatsApp para toda la cuenta.
      *
      * <p>{@code disponible}: la beta está encendida y hay bot; sin eso el portal oculta la fila y
-     * el mensaje flotante. {@code estado}: {@value #SIN_NUMERO}, {@value #APAGADO},
-     * {@value #ESPERANDO}, {@value #NO_LLEGO} o {@value #ACTIVO}. {@code numero}: el de la cuenta
-     * para mostrar («+51 987 654 321»), enmascarado en {@value #ACTIVO} y nulo sin número.
-     * {@code comprobado}: esta cuenta ya escribió alguna vez desde ese número, así que se activa
-     * con un clic. {@code porBaja} y {@code bajaEn}: el número escribió BAJA y cuándo (día de
-     * Lima). {@code cambioDeNumero}: tuvo WhatsApp en otro número y el de ahora está sin comprobar.
+     * el mensaje flotante. {@code estado}: {@value #SIN_NUMERO}, {@value #APAGADO} o
+     * {@value #ACTIVO}. {@code numero}: el de la cuenta para mostrar, entero («+51 987 654 321»):
+     * encendido es el que recibe los avisos («Te llegan al…»); nulo sin número.
+     * {@code comprobado}: esta cuenta ya tuvo WhatsApp vinculado alguna vez con ese número (ya no
+     * cambia cómo se activa: siempre es un clic). {@code porBaja} y {@code bajaEn}: el número
+     * escribió BAJA y cuándo (día de Lima). {@code cambioDeNumero}: tuvo WhatsApp en otro número y
+     * el de ahora nunca se vinculó. {@code chatDeDudas}: el chat del bot ({@code wa.me}) con «Hola,
+     * tengo una duda sobre mi postulación» ya escrito, solo en {@value #ACTIVO}: «¿Tienes dudas?»
+     * sale solo con WhatsApp encendido.
      */
     public record WhatsappDeLaCuenta(boolean disponible, String estado, String numero,
                                      boolean comprobado, boolean porBaja, LocalDate bajaEn,
-                                     boolean cambioDeNumero) {}
+                                     boolean cambioDeNumero, String chatDeDudas) {}
 
     /** El correo de sus procesos, y a dónde le llega. */
     public record CorreoDeLaCuenta(boolean activo, String destino) {}
@@ -68,11 +72,11 @@ public final class DtosNotificaciones {
     /**
      * {@code POST /api/v1/portal/notificaciones/whatsapp}.
      *
-     * <p>{@code resultado}: {@value #ACTIVADO} (número comprobado, con un clic: ya recibe sus
-     * avisos) o {@value #POR_MENSAJE} (número sin comprobar: tiene que escribir desde él, y
-     * {@code enlace} es el chat del bot con el mensaje ya escrito). {@code confirmacionEnviada}:
-     * el bot le manda un mensaje para confirmarlo.
+     * <p>{@code resultado}: siempre {@value #ACTIVADO}, con un clic: ya recibe sus avisos. El
+     * portal no abre ningún chat. {@code confirmacionEnviada}: el bot dice que en esta activación
+     * le mandó un WhatsApp para confirmarlo; no lo repite en 24 h por número, y sin procesos vivos
+     * no se le manda nada.
      */
-    public record ActivacionWhatsapp(String resultado, String enlace, boolean confirmacionEnviada,
+    public record ActivacionWhatsapp(String resultado, boolean confirmacionEnviada,
                                      Notificaciones notificaciones) {}
 }

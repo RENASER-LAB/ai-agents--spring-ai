@@ -33,7 +33,7 @@ public class ServicioNotificacionesPortalImpl implements ServicioNotificacionesP
 
     /** En estos estados no tiene sentido invitarle a activar WhatsApp. */
     private static final Set<String> SIN_INVITACION = Set.of(DtosNotificaciones.SIN_NUMERO,
-            DtosNotificaciones.ACTIVO, DtosNotificaciones.ESPERANDO);
+            DtosNotificaciones.ACTIVO);
 
     private final PreferenciasDeAviso preferencias;
     private final InterruptorWhatsapp whatsapp;
@@ -72,8 +72,7 @@ public class ServicioNotificacionesPortalImpl implements ServicioNotificacionesP
     @Override
     public ActivacionWhatsapp activarWhatsapp(ContextoUsuario quien, String ip, String userAgent) {
         InterruptorWhatsapp.Activacion hecho = whatsapp.activar(quien, ip, userAgent);
-        return new ActivacionWhatsapp(hecho.resultado(), hecho.enlace(), hecho.confirmacionEnviada(),
-                notificaciones(quien));
+        return new ActivacionWhatsapp(hecho.resultado(), hecho.confirmacionEnviada(), notificaciones(quien));
     }
 
     @Override
@@ -85,13 +84,13 @@ public class ServicioNotificacionesPortalImpl implements ServicioNotificacionesP
     /**
      * Si el mensaje flotante sale ahora, y con qué texto. Sale cuando se cumple todo:
      * <ul>
-     *   <li>WhatsApp está disponible, no está activo ni esperando y la cuenta tiene número;</li>
+     *   <li>WhatsApp está disponible, no está activo y la cuenta tiene número;</li>
      *   <li>tiene al menos un proceso vivo;</li>
      *   <li>se ha mostrado menos de dos veces;</li>
      *   <li>postuló después de la última vez que se mostró (la primera vez, vale cualquiera).</li>
      * </ul>
-     * El texto: tras una BAJA, «Vuelve a recibir…»; con un número nuevo sin comprobar, «Activa
-     * WhatsApp en tu número nuevo»; si no, el de la primera vez.
+     * El texto: tras una BAJA, «Vuelve a recibir…»; con un número nuevo que nunca se vinculó,
+     * «Activa WhatsApp en tu número nuevo»; si no, el de la primera vez.
      */
     static MensajeFlotante mensaje(WhatsappDeLaCuenta whatsapp, boolean hayProcesoVivo,
                                    Instant ultimaPostulacion, PreferenciaAviso preferencia) {

@@ -84,15 +84,18 @@ public class ClienteConversacionHttp implements ClienteConversacion {
     }
 
     /**
-     * {@code /v1/ex/vinculaciones} (V92): 200 con las referencias que quedaron vinculadas. Un 200
-     * que no trae la lista es un fallo definitivo: no se sabe qué vinculó.
+     * {@code /v1/ex/vinculaciones} (V92): 200 con las referencias que quedaron vinculadas y si
+     * encoló la confirmación ({@code confirmacionEnviada}, spec 045 del CRM). Un 200 que no trae
+     * la lista es un fallo definitivo: no se sabe qué vinculó. Sin {@code confirmacionEnviada}
+     * —un bot anterior— o con un nulo, no la mandó.
      */
     @Override
-    public List<String> vincular(Vinculacion vinculacion) {
+    public VinculacionAceptada vincular(Vinculacion vinculacion) {
         String ruta = "/v1/ex/vinculaciones";
         String respuesta = mandar(ruta, vinculacion.comoCuerpo(), 200);
-        return referenciasDe(respuesta).orElseThrow(() -> new FalloDelBot("El bot respondió 200 en "
-                + ruta + " sin la lista de postulaciones: " + recortar(respuesta), false));
+        List<String> vinculadas = referenciasDe(respuesta).orElseThrow(() -> new FalloDelBot(
+                "El bot respondió 200 en " + ruta + " sin la lista de postulaciones: " + recortar(respuesta), false));
+        return new VinculacionAceptada(vinculadas, confirmacionEnviadaEn(respuesta));
     }
 
     /**
@@ -107,6 +110,22 @@ public class ClienteConversacionHttp implements ClienteConversacion {
     @Override
     public boolean estaEncendido() {
         return true;
+    }
+
+    /**
+     * El {@code confirmacionEnviada} del 200 de las vinculaciones: solo un {@code true} de JSON
+     * cuenta. Ausente, nulo o de otro tipo, el bot no dijo que la enviara.
+     */
+    static boolean confirmacionEnviadaEn(String cuerpo) {
+        if (cuerpo == null || cuerpo.isBlank()) {
+            return false;
+        }
+        try {
+            JsonNode enviada = JSON.readTree(cuerpo).get("confirmacionEnviada");
+            return enviada != null && enviada.isBoolean() && enviada.asBoolean();
+        } catch (RuntimeException noEsJson) {
+            return false;
+        }
     }
 
     /** Las {@code postulacionRef} de {@code {postulaciones: [{postulacionRef}]}}, o vacío si no viene la lista. */

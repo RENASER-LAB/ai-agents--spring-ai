@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 
 /**
@@ -51,6 +52,8 @@ public class ClienteConversacionFalso implements ClienteConversacion {
 
     /** Tope de memoria: un servidor de desarrollo encendido días no crece sin fin. */
     private static final int MAXIMO = 2000;
+    /** Como mucho una {@code avisos_activados} por número en este tiempo (spec 045 del CRM). */
+    private static final java.time.Duration VENTANA_DE_LA_CONFIRMACION = java.time.Duration.ofHours(24);
 
     private static final Pattern E164 = Pattern.compile("^\\+[1-9]\\d{7,14}$");
     private static final int LARGO_DE_LA_REFERENCIA = 64;
@@ -68,9 +71,10 @@ public class ClienteConversacionFalso implements ClienteConversacion {
     private final Map<String, Map<String, Object>> recordatoriosAceptados = new ConcurrentHashMap<>();
     private volatile boolean caido;
     /**
-     * Los números que, para este bot, nunca le escribieron (V92): a ellos {@code /vinculaciones}
-     * responde {@code 404 SIN_CONVERSACION}. Los demás sí: EX solo llama con números que ya
-     * comprobó, así que por defecto el bot los conoce.
+     * Los números a los que {@code /vinculaciones} responde {@code 404 SIN_CONVERSACION}, como el
+     * bot de antes de su spec 045 con un número que nunca le escribió. Por defecto ninguno: el bot
+     * de hoy escribe primero a un número nuevo, y EX lo llama con cualquiera (09/12/2026). Es el
+     * mando para probar que ese 404 es un fallo de activación más.
      */
     private final java.util.Set<String> sinConversacion = ConcurrentHashMap.newKeySet();
     /**
@@ -78,6 +82,11 @@ public class ClienteConversacionFalso implements ClienteConversacion {
      * SUPRIMIDO}, y {@code ACTIVACION} levanta la baja, como el de verdad.
      */
     private final java.util.Set<String> suprimidos = ConcurrentHashMap.newKeySet();
+    /**
+     * Cuándo encoló este bot la última {@code avisos_activados} a cada número (spec 045 del CRM):
+     * como mucho una cada 24 h, y con {@code NUEVA_POSTULACION} solo al número que nunca la tuvo.
+     */
+    private final Map<String, Instant> confirmadoEn = new ConcurrentHashMap<>();
     /**
      * Con qué versión del contrato contesta, como {@code CONVERSATION_EX_VERSION} en el bot: con
      * 1, {@code /v1/ex/resultados} responde {@code 404 ruta_no_disponible}.
@@ -176,12 +185,15 @@ public class ClienteConversacionFalso implements ClienteConversacion {
     }
 
     /**
-     * {@code /v1/ex/vinculaciones} como el bot (spec 034 del CRM): primero el cuerpo —con los
-     * mismos límites que los avisos—, después si conoce el número. Vincula todas las que recibe y
-     * las devuelve; repetida, lo mismo.
+     * {@code /v1/ex/vinculaciones} como el bot (specs 034 y 045 del CRM): primero el cuerpo —con
+     * los mismos límites que los avisos—, después si conoce el número. Vincula todas las que
+     * recibe y las devuelve; repetida, lo mismo. Y dice si confirmó con {@code avisos_activados}:
+     * con {@code ACTIVACION}, si no lo hizo en las últimas 24 h a ese número; con
+     * {@code NUEVA_POSTULACION}, solo a un número que nunca tuvo su confirmación (para este bot,
+     * uno con el que nunca habló).
      */
     @Override
-    public List<String> vincular(Vinculacion vinculacion) {
+    public VinculacionAceptada vincular(Vinculacion vinculacion) {
         caidoSiToca();
         exigir(vinculacion.telefono() != null && E164.matcher(vinculacion.telefono()).matches(), "telefono");
         exigir(cabe(vinculacion.nombre(), LARGO_DEL_NOMBRE), "nombre");
@@ -209,8 +221,27 @@ public class ClienteConversacionFalso implements ClienteConversacion {
             // ACTIVACION: la persona lo pidió desde el portal y el bot levanta la baja.
             suprimidos.remove(vinculacion.telefono());
         }
+        boolean confirma = confirmar(vinculacion.telefono(), vinculacion.motivo());
         apuntar(VINCULACION, vinculacion.comoCuerpo());
-        return vinculacion.postulaciones().stream().map(PostulacionAVincular::postulacionRef).toList();
+        return new VinculacionAceptada(
+                vinculacion.postulaciones().stream().map(PostulacionAVincular::postulacionRef).toList(), confirma);
+    }
+
+    /** El tope del bot: una {@code avisos_activados} cada 24 h por número; la apunta si toca. */
+    private boolean confirmar(String telefono, String motivo) {
+        if (confirmadoEn.size() >= MAXIMO) {
+            confirmadoEn.clear();
+        }
+        Instant ahora = Instant.now();
+        AtomicBoolean confirma = new AtomicBoolean();
+        confirmadoEn.compute(telefono, (numero, ultima) -> {
+            boolean toca = MOTIVO_ACTIVACION.equals(motivo)
+                    ? ultima == null || !ultima.isAfter(ahora.minus(VENTANA_DE_LA_CONFIRMACION))
+                    : ultima == null;
+            confirma.set(toca);
+            return toca ? ahora : ultima;
+        });
+        return confirma.get();
     }
 
     /**
@@ -278,6 +309,15 @@ public class ClienteConversacionFalso implements ClienteConversacion {
         }
     }
 
+    /**
+     * Para las pruebas y el QA: que la última {@code avisos_activados} a ese número sea de hace
+     * más de 24 h, como si hubieran pasado. La próxima {@code ACTIVACION} vuelve a confirmar; una
+     * {@code NUEVA_POSTULACION}, no, porque el número ya tuvo la suya.
+     */
+    public void confirmacionVieja(String telefono) {
+        confirmadoEn.put(telefono, Instant.now().minus(VENTANA_DE_LA_CONFIRMACION).minusSeconds(1));
+    }
+
     /** Si ahora mismo contesta como un bot caído. */
     public boolean estaCaido() {
         return caido;
@@ -312,6 +352,7 @@ public class ClienteConversacionFalso implements ClienteConversacion {
         recordatoriosAceptados.clear();
         sinConversacion.clear();
         suprimidos.clear();
+        confirmadoEn.clear();
     }
 
     // ============ como el bot de verdad ============

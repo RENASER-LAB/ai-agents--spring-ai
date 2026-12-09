@@ -448,14 +448,15 @@ class ClienteConversacionHttpTest {
     }
 
     @Test
-    @DisplayName("V92 · vinculaciones: su ruta, el cuerpo del contrato sin campos de más, y las referencias del 200")
+    @DisplayName("V92 · vinculaciones: su ruta, el cuerpo del contrato sin campos de más, y las referencias y la confirmación del 200")
     void vinculaciones() {
         estado.set(200);
-        cuerpoDelError = "{\"postulaciones\":[{\"postulacionRef\":\"pw_1\"}]}";
+        cuerpoDelError = "{\"postulaciones\":[{\"postulacionRef\":\"pw_1\"}],\"confirmacionEnviada\":true}";
 
-        List<String> vinculadas = cliente.vincular(vinculacion("ACTIVACION"));
+        ClienteConversacion.VinculacionAceptada aceptada = cliente.vincular(vinculacion("ACTIVACION"));
 
-        assertThat(vinculadas).containsExactly("pw_1");
+        assertThat(aceptada.postulaciones()).containsExactly("pw_1");
+        assertThat(aceptada.confirmacionEnviada()).isTrue();
         assertThat(recibidas).singleElement().satisfies(r -> {
             assertThat(r.ruta()).isEqualTo("/v1/ex/vinculaciones");
             assertThat(r.cuerpo()).isEqualTo("{\"telefono\":\"+51987654321\",\"nombre\":\"Lucía\","
@@ -467,6 +468,29 @@ class ClienteConversacionHttpTest {
                     + "\"aceptadoEn\":\"2026-10-12T14:59:00Z\"}}");
             assertThat(r.cabeceras().get(FirmaWhatsapp.CABECERA_FIRMA)).isNotEmpty();
         });
+    }
+
+    @Test
+    @DisplayName("AC-07 · confirmacionEnviada solo vale con un true: false, ausente (bot anterior), nulo o de otro tipo es que no la mandó")
+    void laConfirmacionSoloConTrue() {
+        estado.set(200);
+        for (String sinConfirmacion : List.of(
+                "{\"postulaciones\":[{\"postulacionRef\":\"pw_1\"}],\"confirmacionEnviada\":false}",
+                "{\"postulaciones\":[{\"postulacionRef\":\"pw_1\"}]}",
+                "{\"postulaciones\":[{\"postulacionRef\":\"pw_1\"}],\"confirmacionEnviada\":null}",
+                "{\"postulaciones\":[{\"postulacionRef\":\"pw_1\"}],\"confirmacionEnviada\":\"true\"}",
+                "{\"postulaciones\":[{\"postulacionRef\":\"pw_1\"}],\"confirmacionEnviada\":1}")) {
+            cuerpoDelError = sinConfirmacion;
+
+            ClienteConversacion.VinculacionAceptada aceptada = cliente.vincular(vinculacion("ACTIVACION"));
+
+            assertThat(aceptada.postulaciones()).as(sinConfirmacion).containsExactly("pw_1");
+            assertThat(aceptada.confirmacionEnviada()).as(sinConfirmacion).isFalse();
+        }
+        // Sin nada vinculado el bot no confirma, y EX lo lee igual.
+        cuerpoDelError = "{\"postulaciones\":[],\"confirmacionEnviada\":false}";
+        assertThat(cliente.vincular(vinculacion("NUEVA_POSTULACION")))
+                .isEqualTo(new ClienteConversacion.VinculacionAceptada(List.of(), false));
     }
 
     @Test

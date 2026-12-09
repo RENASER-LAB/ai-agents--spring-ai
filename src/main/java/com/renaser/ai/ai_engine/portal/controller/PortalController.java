@@ -302,15 +302,18 @@ public class PortalController {
     }
 
     /**
-     * Encender WhatsApp para todos mis procesos. Con el número ya comprobado, con un clic
-     * ({@code ACTIVADO}); si no, se anuncia y devuelve el enlace al chat ({@code POR_MENSAJE}).
+     * Encender WhatsApp para todos mis procesos, siempre con un clic ({@code ACTIVADO}), haya
+     * escrito o no alguna vez al bot. {@code confirmacionEnviada}: el bot dice que le mandó un
+     * WhatsApp para confirmarlo (como mucho uno cada 24 h por número). No devuelve ningún chat que
+     * abrir.
      *
      * <p>409 con {@code codigo} sin celular ({@code SIN_CELULAR}) o con la beta apagada
-     * ({@code NO_DISPONIBLE}); 503 ({@code NO_SE_PUDO_ACTIVAR}) si el bot falla, sin cambiar nada.
+     * ({@code NO_DISPONIBLE}); 503 ({@code NO_SE_PUDO_ACTIVAR}) si el bot falla, no contesta o no
+     * conoce el número, sin cambiar nada.
      */
     @PostMapping("/notificaciones/whatsapp")
     @Operation(summary = "Encender WhatsApp para todos mis procesos: firma el consentimiento y lo "
-            + "activa con un clic o devuelve el enlace al chat para comprobar el número")
+            + "activa con un clic; confirmacionEnviada dice si el bot le mandó un WhatsApp para confirmarlo")
     public com.renaser.ai.ai_engine.notificacion.dto.DtosNotificaciones.ActivacionWhatsapp activarWhatsapp(
             HttpServletRequest request) {
         return notificaciones.activarWhatsapp(permisos.actual(), request.getRemoteAddr(),

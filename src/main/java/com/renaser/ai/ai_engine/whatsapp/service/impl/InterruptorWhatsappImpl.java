@@ -34,6 +34,7 @@ import com.renaser.ai.ai_engine.whatsapp.service.ClienteConversacion.Consentimie
 import com.renaser.ai.ai_engine.whatsapp.service.ClienteConversacion.FalloDelBot;
 import com.renaser.ai.ai_engine.whatsapp.service.ClienteConversacion.PostulacionAVincular;
 import com.renaser.ai.ai_engine.whatsapp.service.ClienteConversacion.Vinculacion;
+import com.renaser.ai.ai_engine.whatsapp.service.ClienteConversacion.VinculacionAceptada;
 import com.renaser.ai.ai_engine.whatsapp.service.EnvioAlBot;
 import com.renaser.ai.ai_engine.whatsapp.service.InterruptorWhatsapp;
 import com.renaser.ai.ai_engine.whatsapp.service.PropiedadesWhatsapp;
@@ -66,10 +67,9 @@ import java.util.stream.Collectors;
  * Ver {@link InterruptorWhatsapp}.
  *
  * <p>Encenderlo va entero en una transacción con la fila de sus preferencias bloqueada: el doble
- * clic pasa de uno en uno y el segundo no encuentra nada que hacer. En el camino de un clic la
- * llamada al bot va dentro, para que su fallo no deje nada a medias (AC-13); espera como mucho
- * {@code app.whatsapp.segundos-de-espera}. En el camino con mensaje, los anuncios salen después
- * del commit, como los del botón de siempre.
+ * clic pasa de uno en uno y el segundo no encuentra nada que hacer. La llamada al bot va dentro,
+ * para que su fallo no deje nada a medias (AC-16); espera como mucho
+ * {@code app.whatsapp.segundos-de-espera}.
  */
 @Service
 @Slf4j
@@ -144,71 +144,49 @@ public class InterruptorWhatsappImpl implements InterruptorWhatsapp {
         Instant ultimaPostulacion = todas.stream().map(Postulacion::getCreadoEn).filter(Objects::nonNull)
                 .max(Comparator.naturalOrder()).orElse(null);
         WhatsappDeLaCuenta whatsapp = deLaCuenta(beta.encendida(), telefono, preferencia.isWhatsappActivo(),
-                suyos, baja, Instant.now());
+                suyos, baja, propiedades.getNumeroBot());
         return new Estado(whatsapp, !vivasEntre(todas).isEmpty(), ultimaPostulacion);
     }
 
     /**
-     * En qué está WhatsApp para la cuenta, por orden: sin número; activo (el interruptor manda,
-     * aunque algún proceso espere todavía); esperando su mensaje (algún anuncio vigente); no llegó
-     * (el último anuncio caducó sin mensaje); y apagado, con o sin BAJA.
+     * En qué está WhatsApp para la cuenta: sin número; activo (el interruptor manda, aunque algún
+     * proceso nuevo espere todavía al bot); y apagado, con o sin BAJA. Un vínculo PENDIENTE no
+     * cambia nada: desde el 09/12/2026 no hay mensaje que esperar.
+     *
+     * <p>Con el interruptor encendido el número va entero —es el que recibe los avisos, y verlo
+     * ayuda a notar uno mal escrito— y viaja el chat de «¿Tienes dudas?»; apagado, ese chat no.
      */
     static WhatsappDeLaCuenta deLaCuenta(boolean disponible, String telefono, boolean activo,
-                                         List<VinculoWhatsapp> suyos, BajaWhatsapp baja, Instant ahora) {
+                                         List<VinculoWhatsapp> suyos, BajaWhatsapp baja, String numeroBot) {
         if (telefono == null) {
             return new WhatsappDeLaCuenta(disponible, DtosNotificaciones.SIN_NUMERO, null, false, false,
-                    null, false);
+                    null, false, null);
         }
-        List<VinculoWhatsapp> deEsteNumero = suyos.stream().filter(v -> telefono.equals(v.getTelefono())).toList();
-        boolean comprobado = deEsteNumero.stream().anyMatch(v -> v.getVinculadoEn() != null);
+        boolean comprobado = suyos.stream()
+                .anyMatch(v -> telefono.equals(v.getTelefono()) && v.getVinculadoEn() != null);
         boolean cambioDeNumero = !comprobado && suyos.stream()
                 .anyMatch(v -> !telefono.equals(v.getTelefono()) && v.getVinculadoEn() != null);
         boolean porBaja = baja != null;
         java.time.LocalDate bajaEn = baja == null || baja.getDadaEn() == null ? null
                 : baja.getDadaEn().atZone(TextosDeWhatsapp.ZONA).toLocalDate();
-
-        String estado;
-        if (activo) {
-            estado = DtosNotificaciones.ACTIVO;
-        } else if (deEsteNumero.stream().anyMatch(v -> v.esperaSuMensaje(ahora))) {
-            estado = DtosNotificaciones.ESPERANDO;
-        } else if (ultimoAnuncio(deEsteNumero).filter(v -> VinculoWhatsapp.PENDIENTE.equals(v.getEstado()))
-                .isPresent()) {
-            // Sigue PENDIENTE y ya no espera: caducó sin que escribiera.
-            estado = DtosNotificaciones.NO_LLEGO;
-        } else {
-            estado = DtosNotificaciones.APAGADO;
-        }
-        String numero = activo ? Celular.enmascarado(telefono) : Celular.paraMostrar(telefono);
-        return new WhatsappDeLaCuenta(disponible, estado, numero, comprobado, porBaja, bajaEn, cambioDeNumero);
-    }
-
-    /** El último anunciado de ese número: el que dice si el último intento llegó o no. */
-    private static Optional<VinculoWhatsapp> ultimoAnuncio(List<VinculoWhatsapp> deEsteNumero) {
-        return deEsteNumero.stream()
-                .filter(v -> v.getAnunciadoEn() != null)
-                .max(Comparator.comparing(VinculoWhatsapp::getAnunciadoEn)
-                        .thenComparing(VinculoWhatsapp::getId, Comparator.nullsFirst(Comparator.naturalOrder())));
+        String estado = activo ? DtosNotificaciones.ACTIVO : DtosNotificaciones.APAGADO;
+        String chatDeDudas = activo ? TextosDeWhatsapp.chatDeDudas(numeroBot) : null;
+        return new WhatsappDeLaCuenta(disponible, estado, Celular.paraMostrar(telefono), comprobado, porBaja,
+                bajaEn, cambioDeNumero, chatDeDudas);
     }
 
     // ============ Encenderlo ============
 
-    /** Lo que deja hecho la transacción: lo que se contesta y los anuncios que salen después. */
-    private record Hecho(String resultado, String enlace, boolean confirmacion, List<Long> porAnunciar) {}
-
-    /** Una postulación por vincular, con el vínculo vivo que ya tenía (esperando su mensaje) o sin él. */
+    /** Una postulación por vincular, con el vínculo vivo que ya tenía (pendiente del bot) o sin él. */
     private record PorVincular(Postulacion postulacion, VinculoWhatsapp vivo, String referencia) {}
 
     @Override
     public Activacion activar(ContextoUsuario quien, String ip, String userAgent) {
-        Hecho hecho = enUnaTransaccion.execute(t -> encender(quien, ip, userAgent));
-        Objects.requireNonNull(hecho, "Encender WhatsApp no dejó nada hecho");
-        // Ya confirmado: el bot recibe números que de verdad quedaron guardados.
-        hecho.porAnunciar().forEach(envio::anunciarAhora);
-        return new Activacion(hecho.resultado(), hecho.enlace(), hecho.confirmacion());
+        Activacion hecho = enUnaTransaccion.execute(t -> encender(quien, ip, userAgent));
+        return Objects.requireNonNull(hecho, "Encender WhatsApp no dejó nada hecho");
     }
 
-    private Hecho encender(ContextoUsuario quien, String ip, String userAgent) {
+    private Activacion encender(ContextoUsuario quien, String ip, String userAgent) {
         Persona persona = personas.findById(quien.personaId())
                 .orElseThrow(() -> new ResourceNotFoundException("Persona", "id", quien.personaId()));
         String telefono = persona.getTelefono();
@@ -227,24 +205,16 @@ public class InterruptorWhatsappImpl implements InterruptorWhatsapp {
                 TipoConsentimiento.WHATSAPP_CUENTA);
         Consentimiento firma = firmaDeLaCuenta(persona, texto, ip, userAgent, ahora);
         List<Postulacion> vivas = vivasEntre(postulaciones.findByUsuarioIdOrderByCreadoEnDesc(quien.usuarioId()));
-        boolean comprobado = vinculos.findByPersonaId(persona.getId()).stream()
-                .anyMatch(v -> telefono.equals(v.getTelefono()) && v.getVinculadoEn() != null);
-        if (comprobado) {
-            Optional<Hecho> conUnClic = conUnClic(persona, telefono, vivas, firma, texto, ahora);
-            if (conUnClic.isPresent()) {
-                return conUnClic.get();
-            }
-            // 404 SIN_CONVERSACION: el bot no conoce el número; se comprueba con un mensaje.
-        }
-        return porMensaje(persona, telefono, vivas, firma, ahora);
+        return conUnClic(persona, telefono, vivas, firma, texto, ahora);
     }
 
     /**
-     * El número ya está comprobado: el bot vincula sus procesos vivos sin mensaje. Vacío si el bot
-     * contesta {@code 404 SIN_CONVERSACION}; cualquier otro fallo es un 503 y se deshace todo.
+     * El bot vincula sus procesos vivos sin mensaje, haya escrito o no desde ese número. Cualquier
+     * fallo —también {@code 404 SIN_CONVERSACION}, de un bot que todavía no escribe primero— es
+     * un 503 y se deshace todo, la firma incluida.
      */
-    private Optional<Hecho> conUnClic(Persona persona, String telefono, List<Postulacion> vivas,
-                                      Consentimiento firma, TextoConsentimiento texto, Instant ahora) {
+    private Activacion conUnClic(Persona persona, String telefono, List<Postulacion> vivas,
+                                 Consentimiento firma, TextoConsentimiento texto, Instant ahora) {
         List<PorVincular> porVincular = new ArrayList<>();
         for (Postulacion postulacion : vivas) {
             VinculoWhatsapp vivo = vivoConEsteNumero(postulacion.getId(), telefono, ahora);
@@ -255,26 +225,24 @@ public class InterruptorWhatsappImpl implements InterruptorWhatsapp {
                     vivo == null ? nuevaReferencia() : vivo.getReferencia()));
         }
         if (porVincular.isEmpty()) {
-            // Sin procesos que vincular: queda encendido para los que vengan. Si el número tiene
-            // la BAJA, la levanta la vinculación de su próxima postulación.
+            // Sin procesos que vincular (AC-10): queda encendido para los que vengan y no se le
+            // manda nada. Si el número tiene la BAJA, la levanta la vinculación de su próxima
+            // postulación; si el bot no lo conoce, su primer mensaje será la confirmación.
             preferencias.whatsapp(persona.getId(), true);
-            return Optional.of(new Hecho(DtosNotificaciones.ACTIVADO, null, false, List.of()));
+            return new Activacion(DtosNotificaciones.ACTIVADO, false);
         }
 
         Map<Long, Vacante> vacantePorId = vacantesDe(porVincular.stream().map(PorVincular::postulacion).toList());
         List<PostulacionAVincular> lista = porVincular.stream()
                 .map(p -> new PostulacionAVincular(p.referencia(), tituloCorto(vacantePorId.get(p.postulacion().getVacanteId()))))
                 .toList();
-        List<String> vinculadas;
+        VinculacionAceptada aceptada;
         try {
-            vinculadas = cliente.vincular(new Vinculacion(telefono, nombreDePila(persona),
+            aceptada = cliente.vincular(new Vinculacion(telefono, nombreDePila(persona),
                     ClienteConversacion.MOTIVO_ACTIVACION, lista, comoLoFirmo(firma, texto)));
         } catch (FalloDelBot fallo) {
-            if (fallo.esSinConversacion()) {
-                log.info("El bot no conoce el número {}: se activa con un mensaje", Celular.enmascarado(telefono));
-                return Optional.empty();
-            }
-            log.warn("No se pudo activar WhatsApp para la persona {}: {}", persona.getId(), fallo.getMessage());
+            log.warn("No se pudo activar WhatsApp para la persona {} ({}): {}", persona.getId(),
+                    fallo.esSinConversacion() ? "el bot no conoce el número" : "fallo del bot", fallo.getMessage());
             throw new WhatsappNoActivadoException("No pudimos activarlo. Vuelve a intentarlo en un momento.", fallo);
         }
 
@@ -282,7 +250,7 @@ public class InterruptorWhatsappImpl implements InterruptorWhatsapp {
         if (bajas.existsById(telefono)) {
             bajas.deleteById(telefono);
         }
-        Set<String> hechas = new HashSet<>(vinculadas);
+        Set<String> hechas = new HashSet<>(aceptada.postulaciones());
         for (PorVincular uno : porVincular) {
             if (!hechas.contains(uno.referencia())) {
                 // El bot lo tenía cerrado (proceso terminado o datos borrados): no se reabre.
@@ -306,39 +274,15 @@ public class InterruptorWhatsappImpl implements InterruptorWhatsapp {
         }
         vinculos.flush();
         preferencias.whatsapp(persona.getId(), true);
-        return Optional.of(new Hecho(DtosNotificaciones.ACTIVADO, null, true, List.of()));
+        // El bot confirma como mucho una vez cada 24 h por número: el portal dice que le mandó el
+        // WhatsApp solo si el bot dice que lo encoló en esta llamada (AC-07, paso 4).
+        return new Activacion(DtosNotificaciones.ACTIVADO, aceptada.confirmacionEnviada());
     }
 
     /**
-     * El número está sin comprobar: se anuncia para cada proceso vivo —lo que el botón de cada
-     * proceso hacía para uno— y el portal abre el chat. Sin procesos vivos se anuncia el número
-     * solo, para que pueda comprobarlo igual.
+     * Nuevo o renovado: el anuncio vuelve a durar sus horas desde ahora. Solo lo usa la
+     * postulación nueva, para que el sondeo de siempre lo reintente si el bot no contestó.
      */
-    private Hecho porMensaje(Persona persona, String telefono, List<Postulacion> vivas, Consentimiento firma,
-                             Instant ahora) {
-        List<Long> porAnunciar = new ArrayList<>();
-        for (Postulacion postulacion : vivas) {
-            VinculoWhatsapp vivo = vivoConEsteNumero(postulacion.getId(), telefono, ahora);
-            if (vivo != null && vivo.estaActivo()) {
-                continue;
-            }
-            porAnunciar.add(anunciar(vivo, postulacion.getId(), persona, telefono, firma, ahora).getId());
-        }
-        if (porAnunciar.isEmpty()) {
-            VinculoWhatsapp sinPostulacion = vinculos.vivosDeLaPersonaParaEscribir(persona.getId()).stream()
-                    .filter(v -> v.getPostulacionId() == null && telefono.equals(v.getTelefono()))
-                    .findFirst().orElse(null);
-            porAnunciar.add(anunciar(sinPostulacion, null, persona, telefono, firma, ahora).getId());
-        }
-        String titulo = vivas.size() == 1
-                ? Optional.ofNullable(vacantesDe(vivas).get(vivas.get(0).getVacanteId())).map(Vacante::getTitulo).orElse(null)
-                : null;
-        String enlace = TextosDeWhatsapp.enlace(propiedades.getNumeroBot(), persona.getNombre(),
-                persona.getApellidos(), titulo);
-        return new Hecho(DtosNotificaciones.POR_MENSAJE, enlace, false, porAnunciar);
-    }
-
-    /** Nuevo o renovado: el anuncio vuelve a durar sus horas desde ahora. */
     private VinculoWhatsapp anunciar(VinculoWhatsapp vivo, Long postulacionId, Persona persona, String telefono,
                                      Consentimiento firma, Instant ahora) {
         VinculoWhatsapp vinculo = vivo != null ? vivo : VinculoWhatsapp.builder()
@@ -435,15 +379,15 @@ public class InterruptorWhatsappImpl implements InterruptorWhatsapp {
         if (lista == null) {
             return;
         }
-        List<String> vinculadas;
+        VinculacionAceptada aceptada;
         try {
-            vinculadas = cliente.vincular(lista.vinculacion());
+            aceptada = cliente.vincular(lista.vinculacion());
         } catch (FalloDelBot fallo) {
             log.warn("El bot no vinculó la postulación {} ({}): queda anunciada para el sondeo: {}",
                     postulacionId, lista.motivo(), fallo.getMessage());
             return;
         }
-        if (vinculadas.contains(lista.referencia())) {
+        if (aceptada.postulaciones().contains(lista.referencia())) {
             enOtraTransaccion.executeWithoutResult(t -> confirmarLaNueva(lista));
         }
     }
