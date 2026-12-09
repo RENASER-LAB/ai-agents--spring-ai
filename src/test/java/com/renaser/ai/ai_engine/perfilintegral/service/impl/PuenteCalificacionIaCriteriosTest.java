@@ -55,6 +55,22 @@ class PuenteCalificacionIaCriteriosTest {
     @Mock private PreguntaDimensionRepository preguntaDimensiones;
     @Mock private NotaRespuestaRepository notasRespuesta;
     @Mock private CalificacionCriterios calificacionCriterios;
+    @Mock private CalificacionCuestionarioTecnico calificacionTecnica;
+    // Para la recalificación, que recalcula la nota y el grupo sin mover a nadie.
+    @Mock private com.renaser.ai.ai_engine.vacante.repository.VacanteRepository vacantes;
+    @Mock private com.renaser.ai.ai_engine.vacante.repository.PuestoRepository puestos;
+    @Mock private com.renaser.ai.ai_engine.perfilintegral.repository.EvaluacionRepository evaluaciones;
+    @Mock private com.renaser.ai.ai_engine.perfilintegral.repository.NotaEtapaRepository notasEtapa;
+    @Mock private com.renaser.ai.ai_engine.perfilintegral.repository.PerfilTalentoRepository perfiles;
+    @Mock private com.renaser.ai.ai_engine.perfilintegral.repository.HallazgoPerfilRepository hallazgos;
+    @Mock private com.renaser.ai.ai_engine.pesos.repository.PesoComponentePerfilRepository pesosComponente;
+    @Mock private com.renaser.ai.ai_engine.perfilintegral.service.ServicioCalificacion calificacion;
+    @Mock private com.renaser.ai.ai_engine.parametro.service.ServicioParametros parametros;
+    @Mock private com.renaser.ai.ai_engine.postulacion.service.MaquinaEstados maquina;
+    @Mock private org.springframework.context.ApplicationEventPublisher avisos;
+    @Mock private com.renaser.ai.ai_engine.perfilintegral.repository.CriterioRepository criterios;
+    @Mock private com.renaser.ai.ai_engine.perfilintegral.repository.PesoCriterioRepository pesosCriterio;
+    @Mock private com.renaser.ai.ai_engine.perfilintegral.repository.NotaCriterioRepository notasCriterio;
 
     @InjectMocks
     private PuenteCalificacionIaImpl puente;
@@ -87,6 +103,13 @@ class PuenteCalificacionIaCriteriosTest {
                 new BigDecimal("80"), senal, c1, c2, c3, c4);
     }
 
+    /** Con la cita de la señal de 0, que desde el 08/12/2026 es la que la sostiene. */
+    private static NotaRespuestaIa conSenal(Long respuestaId, String citaDeLaSenal, boolean c1,
+                                            boolean c2, boolean c3, boolean c4) {
+        return new NotaRespuestaIa(respuestaId, null, "porque sí", "cita literal",
+                new BigDecimal("80"), true, c1, c2, c3, c4, citaDeLaSenal);
+    }
+
     @Test
     @DisplayName("El puntaje sale de contar los criterios, con la regla dura y la señal de 0")
     void cuentaLosCriterios() {
@@ -95,8 +118,9 @@ class PuenteCalificacionIaCriteriosTest {
         puente.guardarNotasAbiertas(POSTULACION, 77L, new ResultadoEvaluador(List.of(
                 // R11: episodio suyo con incomodidad pero SIN cifra → contaría 3, el tope lo deja en 2.
                 nota(211L, false, true, true, false, true),
-                // R18: cumple la señal de 0 → 0, aunque los criterios estén.
-                nota(218L, true, true, true, true, true))));
+                // R18: cumple la señal de 0, y la enseña en su respuesta → 0, aunque los
+                // criterios estén.
+                conSenal(218L, "«lo dejaría pasar»", true, true, true, true))));
 
         ArgumentCaptor<NotaRespuesta> guardadas = ArgumentCaptor.forClass(NotaRespuesta.class);
         verify(notasRespuesta, org.mockito.Mockito.times(2)).save(guardadas.capture());
@@ -163,5 +187,145 @@ class PuenteCalificacionIaCriteriosTest {
         verify(notasRespuesta).save(guardadas.capture());
         assertThat(guardadas.getValue().getRespuestaId()).isEqualTo(218L);
         verify(calificacionCriterios).calificarEtapa(postulacion);
+    }
+
+    @Test
+    @DisplayName("La señal de 0 sin cita no se aplica: cuentan los criterios, y queda guardada como no cumplida")
+    void senalSinCitaNoSeAplica() {
+        when(notasRespuesta.findByRespuestaId(any())).thenReturn(Optional.empty());
+
+        // El caso de la pid 1210: los cuatro criterios y la señal a la vez, sin poder enseñarla.
+        puente.guardarNotasAbiertas(POSTULACION, 77L, new ResultadoEvaluador(List.of(
+                nota(211L, false, true, true, true, true),
+                nota(218L, true, true, true, true, true))));
+
+        ArgumentCaptor<NotaRespuesta> guardadas = ArgumentCaptor.forClass(NotaRespuesta.class);
+        verify(notasRespuesta, org.mockito.Mockito.times(2)).save(guardadas.capture());
+        NotaRespuesta deR18 = guardadas.getAllValues().stream()
+                .filter(n -> n.getRespuestaId().equals(218L)).findFirst().orElseThrow();
+        assertThat(deR18.getPuntaje()).isEqualByComparingTo("4");
+        assertThat(deR18.getCumpleSenalCero()).isFalse();
+        assertThat(deR18.getExplicacion()).contains("La señal de 0 no se aplicó");
+    }
+
+    @Test
+    @DisplayName("Una cita de la señal que la respuesta no dice tampoco la sostiene")
+    void senalConCitaInventadaNoSeAplica() {
+        when(notasRespuesta.findByRespuestaId(any())).thenReturn(Optional.empty());
+
+        puente.guardarNotasAbiertas(POSTULACION, 77L, new ResultadoEvaluador(List.of(
+                // R11 responde «Tenía 14 personas…»; la cita habla de otra cosa.
+                conSenal(211L, "no tengo errores que contar", true, true, true, true),
+                nota(218L, false, true, false, false, false))));
+
+        ArgumentCaptor<NotaRespuesta> guardadas = ArgumentCaptor.forClass(NotaRespuesta.class);
+        verify(notasRespuesta, org.mockito.Mockito.times(2)).save(guardadas.capture());
+        NotaRespuesta deR11 = guardadas.getAllValues().stream()
+                .filter(n -> n.getRespuestaId().equals(211L)).findFirst().orElseThrow();
+        assertThat(deR11.getPuntaje()).isEqualByComparingTo("4");
+        assertThat(deR11.getCumpleSenalCero()).isFalse();
+    }
+
+    @Test
+    @DisplayName("Recalificar por criterios guarda notas, nota y grupo, y no toca la etapa ni avisa a nadie")
+    void recalificarNoMueveNiAvisa() {
+        postulacion.setVacanteId(13L);
+        postulacion.setOrganizacionId(1L);
+        postulacion.setEstadoCodigo("PERFIL_POR_CONFIRMAR");
+        postulacion.setGrupoPrioridad("NO_PRIORIZADO");
+        when(vacantes.findById(13L)).thenReturn(Optional.of(
+                com.renaser.ai.ai_engine.vacante.entity.Vacante.builder().id(13L)
+                        .versionPesosId(2L).puestoId(4L).build()));
+        when(puestos.findById(4L)).thenReturn(Optional.of(
+                com.renaser.ai.ai_engine.vacante.entity.Puesto.builder().id(4L)
+                        .nivelPuestoCodigo("SUPERVISION").build()));
+        lenient().when(evaluaciones.findById(EVALUACION)).thenReturn(Optional.of(
+                com.renaser.ai.ai_engine.perfilintegral.entity.Evaluacion.builder()
+                        .id(EVALUACION).estado("TERMINADA").build()));
+        when(pesosComponente.findByVersionPesosId(2L)).thenReturn(List.of(
+                com.renaser.ai.ai_engine.pesos.entity.PesoComponentePerfil.builder()
+                        .componente("EVALUACION").peso(new BigDecimal("100")).build()));
+        // Antes: 40. Después de recalificar, el resumen de lo cerrado y las abiertas dan 70.
+        com.renaser.ai.ai_engine.perfilintegral.entity.NotaEtapa fila =
+                com.renaser.ai.ai_engine.perfilintegral.entity.NotaEtapa.builder()
+                        .postulacionId(POSTULACION).etapaCodigo("PERFIL_INTEGRAL")
+                        .puntaje(new BigDecimal("40")).build();
+        when(notasEtapa.findByPostulacionIdAndEtapaCodigo(POSTULACION, "PERFIL_INTEGRAL"))
+                .thenAnswer(i -> Optional.of(com.renaser.ai.ai_engine.perfilintegral.entity.NotaEtapa
+                        .builder().puntaje(fila.getPuntaje()).build()))
+                .thenAnswer(i -> Optional.of(fila));
+        when(notasEtapa.save(any())).thenAnswer(i -> {
+            fila.setPuntaje(((com.renaser.ai.ai_engine.perfilintegral.entity.NotaEtapa) i.getArgument(0))
+                    .getPuntaje());
+            return i.getArgument(0);
+        });
+        when(calificacion.resumenDeLoCerrado(POSTULACION)).thenReturn(
+                new com.renaser.ai.ai_engine.perfilintegral.service.ServicioCalificacion.ResumenCerrado(
+                        new BigDecimal("70"), 10));
+        when(notasRespuesta.findByRespuestaId(any())).thenReturn(Optional.empty());
+        when(parametros.entero(any(), any(), org.mockito.ArgumentMatchers.anyInt())).thenReturn(80, 65);
+
+        var hecha = puente.recalificarPorCriterios(POSTULACION, 99L, new ResultadoEvaluador(List.of(
+                nota(211L, false, true, true, true, true),
+                nota(218L, false, true, true, true, true))));
+
+        assertThat(hecha.antes().notaPerfil()).isEqualByComparingTo("40");
+        assertThat(hecha.antes().grupo()).isEqualTo("NO_PRIORIZADO");
+        assertThat(hecha.despues().notaPerfil()).isEqualByComparingTo("70");
+        assertThat(hecha.despues().grupo()).isEqualTo("POTENCIAL_CON_RIESGO");
+        assertThat(hecha.despues().estado()).isEqualTo("PERFIL_POR_CONFIRMAR");
+        verify(notasRespuesta, org.mockito.Mockito.times(2)).save(any());
+        // Ni transición (ni correo, ni WhatsApp, que salen de ellas) ni aviso al pase automático.
+        org.mockito.Mockito.verifyNoInteractions(maquina, avisos);
+    }
+
+    @Test
+    @DisplayName("Recalificar por criterios se niega con un banco que no es CRITERIOS")
+    void recalificarSoloCriterios() {
+        when(calificacionCriterios.metodoDe(postulacion)).thenReturn("PUNTOS");
+
+        assertThatThrownBy(() -> puente.recalificarPorCriterios(POSTULACION, 99L,
+                new ResultadoEvaluador(List.of())))
+                .isInstanceOf(IllegalStateException.class);
+        verify(notasRespuesta, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("El JSON del agente se lee con la cita de la señal, y sin ella queda nula (el formato anterior)")
+    void elJsonTraeLaCitaDeLaSenal() {
+        tools.jackson.databind.json.JsonMapper json = tools.jackson.databind.json.JsonMapper.builder().build();
+
+        ResultadoEvaluador conCita = json.readValue("""
+                {"notas":[{"respuestaId":218,"explicacion":"x","evidenciaCitada":"y","confianza":80,
+                 "cumpleSenalCero":true,"c1Episodio":false,"c2Autoria":false,"c3Dato":false,
+                 "c4Incomodidad":false,"evidenciaSenalCero":"Lo dejaría pasar."}]}
+                """, ResultadoEvaluador.class);
+        ResultadoEvaluador sinCita = json.readValue("""
+                {"notas":[{"respuestaId":218,"explicacion":"x","evidenciaCitada":"y","confianza":80,
+                 "cumpleSenalCero":true,"c1Episodio":false,"c2Autoria":false,"c3Dato":false,
+                 "c4Incomodidad":false}]}
+                """, ResultadoEvaluador.class);
+
+        assertThat(conCita.notas().get(0).evidenciaSenalCero()).isEqualTo("Lo dejaría pasar.");
+        assertThat(sinCita.notas().get(0).evidenciaSenalCero()).isNull();
+    }
+
+    @Test
+    @DisplayName("El cuestionario técnico sigue como antes: su señal de 0 se aplica sin cita")
+    void tecnicoAplicaLaSenalSinCita() {
+        postulacion.setEvaluacionTecnicaId(EVALUACION);
+        when(notasRespuesta.findByRespuestaId(any())).thenReturn(Optional.empty());
+
+        puente.guardarNotasTecnicas(POSTULACION, 77L, new ResultadoEvaluador(List.of(
+                nota(211L, false, true, true, true, true),
+                nota(218L, true, true, true, true, true))));
+
+        ArgumentCaptor<NotaRespuesta> guardadas = ArgumentCaptor.forClass(NotaRespuesta.class);
+        verify(notasRespuesta, org.mockito.Mockito.times(2)).save(guardadas.capture());
+        NotaRespuesta deR18 = guardadas.getAllValues().stream()
+                .filter(n -> n.getRespuestaId().equals(218L)).findFirst().orElseThrow();
+        assertThat(deR18.getPuntaje()).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(deR18.getCumpleSenalCero()).isTrue();
+        assertThat(deR18.getExplicacion()).doesNotContain("La señal de 0 no se aplicó");
     }
 }

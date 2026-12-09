@@ -94,6 +94,8 @@ class PuenteCalificacionIaNoPisaAvancesTest {
     // automáticas puedan avanzar solas. Aquí no se comprueba a quién llega ese aviso: lo que
     // se prueba es a quién se mueve y a quién no.
     @Mock private org.springframework.context.ApplicationEventPublisher avisos;
+    // Desde el 08/12/2026 la nota exige la evaluación entregada: la de estas pruebas lo está.
+    @Mock private com.renaser.ai.ai_engine.perfilintegral.repository.EvaluacionRepository evaluaciones;
 
     @InjectMocks
     private PuenteCalificacionIaImpl puente;
@@ -107,6 +109,9 @@ class PuenteCalificacionIaNoPisaAvancesTest {
                 .estadoCodigo("PERFIL_CALIFICANDO")
                 .build();
         lenient().when(postulaciones.findById(POSTULACION)).thenReturn(Optional.of(postulacion));
+        lenient().when(evaluaciones.findById(50L)).thenReturn(Optional.of(
+                com.renaser.ai.ai_engine.perfilintegral.entity.Evaluacion.builder()
+                        .id(50L).estado("TERMINADA").build()));
         lenient().when(vacantes.findById(VACANTE)).thenReturn(Optional.of(Vacante.builder()
                 .id(VACANTE).organizacionId(1L).puestoId(PUESTO).versionPesosId(2L).build()));
         lenient().when(puestos.findById(PUESTO)).thenReturn(Optional.of(Puesto.builder()

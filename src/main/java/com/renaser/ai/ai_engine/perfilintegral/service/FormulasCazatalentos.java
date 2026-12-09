@@ -33,6 +33,16 @@ public final class FormulasCazatalentos {
     private static final BigDecimal CIEN = BigDecimal.valueOf(100);
     /** El techo de un ítem de peso 1. Con peso 2 llega a 8 — no es el 0–3 del banco v3. */
     public static final int TECHO_DEL_ITEM = 4;
+    /**
+     * Lo que se ignora al buscar la cita de la señal de 0 en la respuesta: comillas, signos de
+     * puntuación y símbolos (un punto final o una coma que el modelo pone o quita no cambian
+     * lo que la persona dijo), las tildes y los espacios de cualquier tipo.
+     */
+    private static final java.util.regex.Pattern SIGNOS =
+            java.util.regex.Pattern.compile("[\\p{P}\\p{S}]");
+    private static final java.util.regex.Pattern TILDES = java.util.regex.Pattern.compile("\\p{M}");
+    private static final java.util.regex.Pattern ESPACIOS =
+            java.util.regex.Pattern.compile("[\\s\\p{Z}]+");
 
     private FormulasCazatalentos() {
     }
@@ -63,6 +73,51 @@ public final class FormulasCazatalentos {
             return Math.min(base, topeSinDato);
         }
         return base;
+    }
+
+    /**
+     * Si la señal de 0 que marcó el agente se sostiene: solo si trae la cita y la cita está en
+     * la respuesta.
+     *
+     * <p><b>Por qué existe.</b> La señal de 0 dice cómo es una respuesta («no tiene errores que
+     * contar», «acepta dejarlo pasar»), así que quien la marca tiene que poder enseñarla en el
+     * texto, igual que cualquier otra nota (RF-56: sin cita, la nota no vale). Hasta el 08/12/2026
+     * había 28 respuestas con los cuatro criterios presentes y la señal marcada a la vez —un
+     * error propio contado con fecha y la señal «no tiene errores que contar»— y la señal las
+     * dejaba en 0. No es una regla nueva de la clienta: es exigirle a la señal la misma prueba
+     * que a todo lo demás. Sin cita, o con una cita que la respuesta no dice, la señal no se
+     * aplica y el puntaje sale de contar los criterios.
+     *
+     * <p>La comparación ignora mayúsculas, tildes, comillas, signos de puntuación y espacios
+     * repetidos, y una cita con «…»
+     * vale si cada trozo está en la respuesta: el modelo copia, pero a veces recorta.
+     */
+    public static boolean senalDeCeroSostenida(boolean marcada, String cita, String respuesta) {
+        if (!marcada || cita == null || respuesta == null) {
+            return false;
+        }
+        String enLaRespuesta = normalizar(respuesta);
+        boolean algunTrozo = false;
+        for (String trozo : cita.split("…|\\.\\.\\.")) {
+            String limpio = normalizar(trozo);
+            if (limpio.isEmpty()) {
+                continue;
+            }
+            if (!enLaRespuesta.contains(limpio)) {
+                return false;
+            }
+            algunTrozo = true;
+        }
+        return algunTrozo;
+    }
+
+    private static String normalizar(String texto) {
+        String sinTildes = TILDES.matcher(java.text.Normalizer.normalize(
+                texto.toLowerCase(java.util.Locale.ROOT), java.text.Normalizer.Form.NFD))
+                .replaceAll("");
+        return ESPACIOS.matcher(SIGNOS.matcher(sinTildes).replaceAll(" "))
+                .replaceAll(" ")
+                .strip();
     }
 
     /** Lo que el ítem aporta al pilar: su puntaje por su peso. Peso 0 no suma (Z01..Z03). */

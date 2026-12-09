@@ -66,7 +66,7 @@ distinto el mismo caso.
 
 | | Criterio | Qué busca | Por qué |
 |---|---|---|---|
-| **C1** | EPISODIO | ¿Cuenta algo que **pasó**, con momento y lugar identificables? | La teoría se puede leer. Un episodio hay que haberlo vivido. |
+| **C1** | EPISODIO | ¿Cuenta un caso concreto que **le pasó** —qué pasó y qué hizo—? **No exige fecha ni lugar** (08/12/2026). En una pregunta hipotética o de método, basta con acciones concretas y propias. | La teoría se puede leer. Un episodio hay que haberlo vivido. |
 | **C2** | AUTORÍA | ¿Dice qué hizo o decidió **él**, en primera persona del singular? | Separa al que produjo del que estuvo cerca de quien produjo. |
 | **C3** | DATO DURO | ¿Aparece el dato concreto que esa pregunta debía producir? | Es lo que se puede verificar después. |
 | **C4** | LA PARTE INCÓMODA | ¿Aparece lo que salió mal, quién se opuso, qué le costó? | Todo hecho real tiene una parte fea. Quien lo vivió la recuerda; quien lo construyó, no la inventa. |
@@ -87,12 +87,43 @@ distinto el mismo caso.
 **Cada pregunta declara qué cuenta como C3 y qué cuenta como C4 en ella.** El evaluador no
 decide qué es un dato duro: está escrito en las tablas de abajo.
 
+### Cómo se lee C1, y la señal de 0 (08/12/2026)
+
+La primera versión pedía para C1 un caso «con momento y lugar identificables» y, ante la duda, lo
+daba por ausente. Sin C1 la respuesta vale 0, así que salían ceros a respuestas con un caso real
+contado sin fecha, y a preguntas que ni piden un caso. Desde el 08/12/2026, el Evaluador primero mira
+**qué pide la pregunta**:
+
+- **Caso vivido** («cuéntanos», «la última vez», «un error que cometiste»…): C1 si cuenta un caso
+  concreto que le pasó a él, aunque no diga cuándo ni dónde. No, si solo explica cómo actúa «en
+  general».
+- **Hipotética o de método** («encuentras…», «¿qué haces si…?», «¿cómo sabes…?», «¿qué revisas…?»):
+  no se le exige un caso. C1 si describe de forma concreta y propia qué hace —qué revisa, a quién
+  avisa, qué pasos sigue—; no, si se queda en generalidades («lo hago bien», «actúo con ética»).
+- **Para C1 no vale «ante la duda, no»**: si hay un caso, o acciones concretas y propias, está
+  aunque falten detalles. Para C2, C3 y C4 la regla sigue igual.
+
+**La señal de 0 solo se aplica si se puede enseñar.** Se cumple solo si la respuesta incurre de
+verdad en ella —si la señal es «no tiene un caso» y la respuesta cuenta uno, no se cumple— y la IA
+tiene que **copiar las palabras de la respuesta que la cumplen**. El sistema comprueba que esas
+palabras están en la respuesta (sin contar mayúsculas, tildes, comillas, signos de puntuación ni espacios); si no lo están, la
+señal no se aplica, la respuesta cuenta por sus criterios y la explicación lo dice. Es la misma regla
+3 de abajo, aplicada a lo que más pesa: un 0 que nadie puede señalar en la respuesta no es un 0. Hasta
+el 08/12/2026 había en producción 28 respuestas con los cuatro criterios presentes y la
+señal marcada a la vez: no pueden ser las dos cosas.
+
+Esto vale solo para el banco: el cuestionario técnico de la etapa 2, que se califica con los
+mismos cuatro criterios, sigue con la lectura anterior de C1 y de la señal de 0.
+
+Las respuestas calificadas antes de este cambio se rehacen con un comando de una vez (ver
+[La calificación con IA](CALIFICACION-CON-IA.md), «Recalificar los bancos CAZATALENTOS»).
+
 ### Las tres reglas que evitan el error del evaluador
 
 1. **Ante duda entre dos niveles se asigna el MENOR** y se marca `AMBIGUO`. Nunca se resuelve
    hacia arriba.
 2. **Un criterio ausente no se supone presente.** Si no dijo el plazo, no lo dijo — aunque
-   «seguramente lo hizo».
+   «seguramente lo hizo». Vale para C2, C3 y C4; C1 se lee como dice el apartado de arriba.
 3. **Cada puntaje se acompaña de la cita textual** que lo sustenta. Un puntaje sin cita es
    inválido.
 

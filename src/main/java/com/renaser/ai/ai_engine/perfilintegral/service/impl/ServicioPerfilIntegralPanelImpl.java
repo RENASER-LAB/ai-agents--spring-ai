@@ -269,12 +269,28 @@ public class ServicioPerfilIntegralPanelImpl implements ServicioPerfilIntegralPa
                             + "»): no se vuelve a calificar");
         }
 
+        // La misma regla que la tanda (08/12/2026): con preguntas propias o el banco
+        // CAZATALENTOS sin entregar, cribar le sacaría de su turno y le armaría una nota sin
+        // sus respuestas. 409 con el motivo, como los demás rechazos de este botón. El banco
+        // sin método sigue cribando el currículum a solas.
+        String sinEntregar = respondiendoSuEvaluacion(List.of(postulacion)).get(postulacionId);
+        if (sinEntregar != null) {
+            throw new IllegalStateException(VENCIDA.equals(sinEntregar)
+                    ? "Su evaluación venció sin entregarse: no se le califica sin sus respuestas"
+                    : "Está respondiendo su evaluación: se calificará al entregarla");
+        }
+
         if (!cola.encolarCribaCv(postulacionId)) {
             return new CalificacionEncoladaResponse("SIN_CAMBIOS",
                     "No había nada que cribar: o el currículum ya está leído, o hay un "
                             + "trabajo en marcha ahora mismo.");
         }
-        moverACalificando(postulacion);
+        // Como en la tanda, a quien ya salió del Perfil Integral no se le arrastra hacia
+        // atrás: el botón es una decisión de alguien y se califica, pero sigue donde está (el
+        // retrato tampoco lo mueve: ver PuenteCalificacionIaImpl.cerrarPerfilIntegral).
+        if (maquina.sigueEnLaEtapa(postulacion, "PERFIL_INTEGRAL")) {
+            moverACalificando(postulacion);
+        }
         auditoria.registrar(quien.organizacionId(), quien, "cribar_cv",
                 "postulacion", postulacionId, null, Map.of(), null);
         return new CalificacionEncoladaResponse("ENCOLADA",
@@ -307,8 +323,11 @@ public class ServicioPerfilIntegralPanelImpl implements ServicioPerfilIntegralPa
         Map<Long, ColaCalificacionIa.Estado> enCola = cola.estadoDe(ids);
         Map<Long, Cv> cvPorPostulacion = porPostulacion(cvs.findByPostulacionIdIn(ids),
                 Cv::getPostulacionId);
+        Map<Long, String> sinEntregar = respondiendoSuEvaluacion(suyas);
 
         int encolados = 0;
+        int respondiendo = 0;
+        int vencidas = 0;
         for (Postulacion p : suyas) {
             // Una tanda no es «todo el mundo que tenga currículum». Quien se retiró, quien
             // no continuó y quien ya está contratado siguen en la vacante, y barrerla sin
@@ -342,6 +361,28 @@ public class ServicioPerfilIntegralPanelImpl implements ServicioPerfilIntegralPa
             if (PASADA_DEFINITIVA.equals(pasada) || !cvPorPostulacion.containsKey(p.getId())) {
                 continue;
             }
+            /*
+             * ⚠️ **Quien está respondiendo un banco que se califica por preguntas no entra en la
+             * tanda** (08/12/2026). Con preguntas propias (PUNTOS) o con el banco CAZATALENTOS
+             * (CRITERIOS) y la evaluación sin entregar, la tanda le sacaba de su turno —de
+             * PERFIL_TURNO_CANDIDATO a «calificando» y, al acabar el retrato, a «por confirmar»
+             * con su correo— y le armaba una nota sin sus respuestas: así salieron las 24 notas
+             * de las vacantes 22, 23 y 26 (ver la V99). Se queda en su turno, sin nota y sin
+             * aviso; se le califica entero cuando entregue.
+             *
+             * El banco sin método no entra en esta regla: ahí la criba del currículum a solas
+             * de quien aún no respondió es una función querida (FlujoCalificacionIaIT), y su
+             * nota no suma ceros por lo no respondido.
+             */
+            String estadoEvaluacion = sinEntregar.get(p.getId());
+            if (estadoEvaluacion != null) {
+                if (VENCIDA.equals(estadoEvaluacion)) {
+                    vencidas++;
+                } else {
+                    respondiendo++;
+                }
+                continue;
+            }
             // Se cuenta lo que de verdad quedó en la cola, no lo que se intentó. Antes se
             // sumaba siempre, así que un segundo clic respondía «43 en cola» sin haber
             // encolado a nadie, y eso mismo quedaba escrito en la auditoría.
@@ -354,10 +395,83 @@ public class ServicioPerfilIntegralPanelImpl implements ServicioPerfilIntegralPa
         auditoria.registrar(quien.organizacionId(), quien, "calificar_tanda",
                 "vacante", vacanteId, null, Map.of("candidatos", String.valueOf(encolados)), null);
         return new PasadaEncolada("ENCOLADA", encolados,
-                encolados == 0
-                        ? "No había nadie sin calificar en «" + vacante.getTitulo() + "»."
-                        : encolados + " currículums en cola. Tarda alrededor de un minuto y "
-                          + "medio por cada diez: vuelve a mirar el ranking en un rato.");
+                mensajeDeLaTanda(vacante.getTitulo(), encolados, respondiendo, vencidas));
+    }
+
+    /**
+     * Lo que se contesta a «Calificar la tanda». Sin encolados y con gente sin entregar no se
+     * dice «no había nadie sin calificar»: sí la hay, solo que todavía no se la puede calificar.
+     */
+    static String mensajeDeLaTanda(String vacante, int encolados, int respondiendo, int vencidas) {
+        StringBuilder m = new StringBuilder();
+        if (encolados > 0) {
+            m.append(encolados).append(encolados == 1 ? " currículum en cola." : " currículums en cola.")
+                    .append(" Tarda alrededor de un minuto y ")
+                    .append("medio por cada diez: vuelve a mirar el ranking en un rato.");
+        } else if (respondiendo + vencidas == 0) {
+            m.append("No había nadie sin calificar en «").append(vacante).append("».");
+        } else {
+            m.append("No se encoló a nadie en «").append(vacante).append("».");
+        }
+        if (respondiendo > 0) {
+            m.append(' ').append(respondiendo).append(respondiendo == 1
+                    ? " persona sigue respondiendo su evaluación: se calificará al entregarla."
+                    : " personas siguen respondiendo su evaluación: se calificarán al entregarla.");
+        }
+        if (vencidas > 0) {
+            m.append(' ').append(vencidas).append(vencidas == 1
+                    ? " persona tiene la evaluación vencida sin entregar: no se le califica sin sus respuestas."
+                    : " personas tienen la evaluación vencida sin entregar: no se les califica sin sus respuestas.");
+        }
+        return m.toString();
+    }
+
+    private static final String VENCIDA = "VENCIDA";
+
+    /** Los métodos de banco que se califican por preguntas: sin respuestas no hay nota. */
+    private static final Set<String> SE_CALIFICAN_POR_PREGUNTAS = Set.of("PUNTOS", "CRITERIOS");
+
+    /**
+     * Las postulaciones con una evaluación de preguntas propias o del banco CAZATALENTOS
+     * todavía sin entregar, con el estado de esa evaluación (PENDIENTE, EN_CURSO o VENCIDA).
+     * En bloque: dos consultas para toda la tanda. Sin evaluación o con el banco sin método,
+     * no salen.
+     */
+    private Map<Long, String> respondiendoSuEvaluacion(List<Postulacion> suyas) {
+        Map<Long, Long> postulacionDeEvaluacion = suyas.stream()
+                .filter(p -> p.getEvaluacionId() != null)
+                .collect(Collectors.toMap(Postulacion::getEvaluacionId, Postulacion::getId, (a, b) -> a));
+        if (postulacionDeEvaluacion.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, Long> versionDeLaSinEntregar = new java.util.HashMap<>();
+        Map<Long, String> estadoDeLaEvaluacion = new java.util.HashMap<>();
+        evaluaciones.findAllById(postulacionDeEvaluacion.keySet()).forEach(e -> {
+            if (e.getVersionBancoNivelId() != null && !"TERMINADA".equals(e.getEstado())) {
+                versionDeLaSinEntregar.put(e.getId(), e.getVersionBancoNivelId());
+                estadoDeLaEvaluacion.put(e.getId(), e.getEstado());
+            }
+        });
+        if (versionDeLaSinEntregar.isEmpty()) {
+            return Map.of();
+        }
+        Set<Long> porPreguntas = new java.util.HashSet<>();
+        versionesBanco.findAllById(new java.util.HashSet<>(versionDeLaSinEntregar.values()))
+                .forEach(v -> {
+                    // Sin método es nulo, y Set.of no admite contains(null).
+                    if (v.getMetodoCalificacion() != null
+                            && SE_CALIFICAN_POR_PREGUNTAS.contains(v.getMetodoCalificacion())) {
+                        porPreguntas.add(v.getId());
+                    }
+                });
+        Map<Long, String> salida = new java.util.HashMap<>();
+        versionDeLaSinEntregar.forEach((evaluacionId, version) -> {
+            if (porPreguntas.contains(version)) {
+                salida.put(postulacionDeEvaluacion.get(evaluacionId),
+                        estadoDeLaEvaluacion.get(evaluacionId));
+            }
+        });
+        return salida;
     }
 
     @Override

@@ -4,6 +4,10 @@ import com.renaser.ai.ai_engine.ai.exception.ResourceNotFoundException;
 import com.renaser.ai.ai_engine.parametro.service.ServicioParametros;
 import com.renaser.ai.ai_engine.perfilintegral.dto.DtosCalificacionIa.AfirmacionIa;
 import com.renaser.ai.ai_engine.perfilintegral.dto.DtosCalificacionIa.AlertaIa;
+import com.renaser.ai.ai_engine.perfilintegral.dto.DtosCalificacionIa.CandidataPorCriterios;
+import com.renaser.ai.ai_engine.perfilintegral.dto.DtosCalificacionIa.FotoPorCriterios;
+import com.renaser.ai.ai_engine.perfilintegral.dto.DtosCalificacionIa.RecalificacionAplicada;
+import com.renaser.ai.ai_engine.perfilintegral.dto.DtosCalificacionIa.RespuestaCalificada;
 import com.renaser.ai.ai_engine.perfilintegral.dto.DtosCalificacionIa.CriterioConPeso;
 import com.renaser.ai.ai_engine.perfilintegral.dto.DtosCalificacionIa.HallazgoIa;
 import com.renaser.ai.ai_engine.perfilintegral.dto.DtosCalificacionIa.InsumoCv;
@@ -58,10 +62,12 @@ import com.renaser.ai.ai_engine.pesos.entity.PesoComponentePerfil;
 import com.renaser.ai.ai_engine.pesos.repository.PesoComponentePerfilRepository;
 import com.renaser.ai.ai_engine.postulacion.entity.Cv;
 import com.renaser.ai.ai_engine.postulacion.entity.DatoCv;
+import com.renaser.ai.ai_engine.postulacion.entity.EstadoPostulacion;
 import com.renaser.ai.ai_engine.postulacion.entity.Postulacion;
 import com.renaser.ai.ai_engine.postulacion.repository.CvRepository;
 import com.renaser.ai.ai_engine.postulacion.repository.DatoCvRepository;
 import com.renaser.ai.ai_engine.postulacion.repository.EnlaceCvRepository;
+import com.renaser.ai.ai_engine.postulacion.repository.EstadoPostulacionRepository;
 import com.renaser.ai.ai_engine.postulacion.repository.PostulacionRepository;
 import com.renaser.ai.ai_engine.postulacion.service.MaquinaEstados;
 import com.renaser.ai.ai_engine.postulacion.service.ServicioTextoCv;
@@ -97,6 +103,10 @@ public class PuenteCalificacionIaImpl implements PuenteCalificacionIa {
     private static final BigDecimal CIEN = BigDecimal.valueOf(100);
     private static final BigDecimal CUATRO = BigDecimal.valueOf(4);
     private static final String ETAPA = "PERFIL_INTEGRAL";
+    /** El estado de la evaluación que sí da nota: entregada. Ver recalcularNotaDeLaEtapa. */
+    private static final String EVALUACION_ENTREGADA = "TERMINADA";
+    private static final String VACANTE_ABIERTA = "PUBLICADA";
+    private static final String CONTRATADO = "CONTRATADO";
 
     // Los tipos de hallazgo que la base admite. La Regla 1 del doc 03 prohíbe mezclarlos,
     // así que un tipo que el modelo se invente se descarta en vez de guardarse mal.
@@ -141,6 +151,8 @@ public class PuenteCalificacionIaImpl implements PuenteCalificacionIa {
     // «Qué buscar en el CV» (V80): lo buscado entra en la nota del CV. Nulo en las pruebas
     // unitarias que no lo montan: entonces la nota del CV es la de los criterios, como antes.
     private final com.renaser.ai.ai_engine.perfilintegral.service.LoBuscadoEnElCv loBuscado;
+    /** Qué estados son finales, para la recalificación de los bancos CAZATALENTOS. */
+    private final EstadoPostulacionRepository estadosPostulacion;
 
     @Override
     public Long organizacionDe(Long postulacionId) {
@@ -592,6 +604,151 @@ public class PuenteCalificacionIaImpl implements PuenteCalificacionIa {
         recalcularNotaYGrupo(postulacionId);
     }
 
+    // ==================== Recalificar los bancos CAZATALENTOS (08/12/2026) ====================
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<CandidataPorCriterios> candidatasPorCriterios(Set<Long> soloVacantes) {
+        Set<String> finales = estadosFinales();
+        List<CandidataPorCriterios> salida = new ArrayList<>();
+        for (Vacante vacante : vacantes.findByEstadoAndEliminadaEnIsNullOrderByPublicadaEnDesc(VACANTE_ABIERTA)) {
+            boolean pedida = soloVacantes == null || soloVacantes.isEmpty()
+                    || soloVacantes.contains(vacante.getId());
+            if (!pedida || !rindeElBancoDeSuNivel(vacante)) {
+                continue;
+            }
+            List<Postulacion> suyas = postulaciones.findByVacanteIdOrderByCreadoEnDesc(vacante.getId());
+            if (yaSeContrato(suyas)) {
+                continue;
+            }
+            for (Postulacion postulacion : suyas) {
+                candidata(postulacion, vacante, finales).ifPresent(salida::add);
+            }
+        }
+        return salida;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public java.util.Optional<CandidataPorCriterios> candidataPorCriterios(Long postulacionId) {
+        Postulacion postulacion = postulacion(postulacionId);
+        Vacante vacante = vacantes.findById(postulacion.getVacanteId()).orElse(null);
+        if (vacante == null || !VACANTE_ABIERTA.equals(vacante.getEstado())
+                || vacante.getEliminadaEn() != null || !rindeElBancoDeSuNivel(vacante)
+                || yaSeContrato(postulaciones.findByVacanteIdOrderByCreadoEnDesc(vacante.getId()))) {
+            return java.util.Optional.empty();
+        }
+        return candidata(postulacion, vacante, estadosFinales());
+    }
+
+    /*
+     * ⚠️ Sin máquina de estados y sin aviso, y es lo que hace segura la recalificación: las notas,
+     * la nota del Perfil Integral y el grupo cambian, la etapa no. Ni el pase automático de una
+     * vacante que avanza sola se entera (no se publica NotaDelPerfilRecalculada): si alguien en
+     * «por confirmar» queda ahora por encima de la mínima, lo mueve una persona. Tampoco hay
+     * correo ni WhatsApp: esos salen de las transiciones, y aquí no hay ninguna.
+     */
+    @Override
+    @Transactional
+    public RecalificacionAplicada recalificarPorCriterios(Long postulacionId, Long ejecucionIaId,
+                                                          ResultadoEvaluador resultado) {
+        Postulacion postulacion = postulacion(postulacionId);
+        if (!CalificacionCriterios.METODO.equals(calificacionCriterios.metodoDe(postulacion))) {
+            throw new IllegalStateException("La evaluación de la postulación " + postulacionId
+                    + " no es de un banco CRITERIOS: no se recalifica por este camino");
+        }
+        FotoPorCriterios antes = foto(postulacion);
+        guardarNotasDe(postulacion, postulacion.getEvaluacionId(), ejecucionIaId, resultado, true,
+                false);
+        recalcularNotaYGrupo(postulacionId);
+        return new RecalificacionAplicada(antes, foto(postulacion(postulacionId)));
+    }
+
+    /** Abierta, sin archivar, y con el banco de su nivel (no preguntas propias). */
+    private static boolean rindeElBancoDeSuNivel(Vacante vacante) {
+        return vacante.getArchivadaEn() == null
+                && Vacante.ORIGEN_NIVEL.equals(vacante.getOrigenPreguntas());
+    }
+
+    /**
+     * Donde ya se contrató, las notas sustentaron una decisión tomada y no se rehacen: la regla
+     * de {@code scripts/recalificar-banco.py}.
+     */
+    private static boolean yaSeContrato(List<Postulacion> suyas) {
+        return suyas.stream().anyMatch(p -> CONTRATADO.equals(p.getEstadoCodigo()));
+    }
+
+    private Set<String> estadosFinales() {
+        return estadosPostulacion.findAllByOrderByOrden().stream()
+                .filter(EstadoPostulacion::isEsFinal)
+                .map(EstadoPostulacion::getCodigo)
+                .collect(Collectors.toSet());
+    }
+
+    /**
+     * La regla de quién entra, para una postulación de una vacante que ya pasó el filtro:
+     * en curso, banco CRITERIOS entregado, con retrato y con algo calificado por la IA.
+     * Recalificar es rehacer: a quien nunca se calificó lo califica la cola, no esto.
+     */
+    private java.util.Optional<CandidataPorCriterios> candidata(Postulacion postulacion, Vacante vacante,
+                                                                Set<String> finales) {
+        if (finales.contains(postulacion.getEstadoCodigo()) || postulacion.getEvaluacionId() == null
+                || !CalificacionCriterios.METODO.equals(calificacionCriterios.metodoDe(postulacion))) {
+            return java.util.Optional.empty();
+        }
+        boolean entregada = evaluaciones.findById(postulacion.getEvaluacionId())
+                .map(e -> EVALUACION_ENTREGADA.equals(e.getEstado()))
+                .orElse(false);
+        if (!entregada || perfiles.findByPostulacionId(postulacion.getId()).isEmpty()) {
+            return java.util.Optional.empty();
+        }
+        List<Long> abiertas = abiertas(postulacion.getEvaluacionId()).stream()
+                .map(RespuestaAbierta::respuestaId).toList();
+        if (abiertas.isEmpty()) {
+            return java.util.Optional.empty();
+        }
+        Set<Long> deLaIa = notasRespuesta.findByRespuestaIdIn(abiertas).stream()
+                .filter(n -> n.getAjustadaPorUsuarioId() == null)
+                .map(NotaRespuesta::getEjecucionIaId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (deLaIa.isEmpty()) {
+            return java.util.Optional.empty();
+        }
+        BigDecimal nota = notasEtapa.findByPostulacionIdAndEtapaCodigo(postulacion.getId(), ETAPA)
+                .map(NotaEtapa::getPuntaje).orElse(null);
+        return java.util.Optional.of(new CandidataPorCriterios(postulacion.getId(),
+                postulacion.getOrganizacionId(), vacante.getId(), vacante.getTitulo(),
+                postulacion.getEstadoCodigo(), maquina.sigueEnLaEtapa(postulacion, ETAPA), nota,
+                postulacion.getGrupoPrioridad(), abiertas.size(), deLaIa));
+    }
+
+    /** Cómo está calificada ahora: cada abierta con su pregunta, la nota, el grupo y la etapa. */
+    private FotoPorCriterios foto(Postulacion postulacion) {
+        Long evaluacionId = postulacion.getEvaluacionId();
+        List<Long> ids = abiertas(evaluacionId).stream().map(RespuestaAbierta::respuestaId).toList();
+        Map<Long, NotaRespuesta> notaDe = ids.isEmpty() ? Map.of()
+                : notasRespuesta.findByRespuestaIdIn(ids).stream()
+                        .collect(Collectors.toMap(NotaRespuesta::getRespuestaId, Function.identity(),
+                                (a, b) -> a));
+        Map<Long, Pregunta> preguntaDe = preguntaPorRespuesta(evaluacionId);
+        List<RespuestaCalificada> respuestasCalificadas = new ArrayList<>();
+        for (Long id : ids) {
+            NotaRespuesta n = notaDe.get(id);
+            Pregunta p = preguntaDe.get(id);
+            respuestasCalificadas.add(new RespuestaCalificada(id, p == null ? null : p.getCodigo(),
+                    n == null ? null : n.getPuntaje(),
+                    n == null ? null : n.getCumpleSenalCero(), n == null ? null : n.getC1Episodio(),
+                    n == null ? null : n.getC2Autoria(), n == null ? null : n.getC3Dato(),
+                    n == null ? null : n.getC4Incomodidad(),
+                    n != null && n.getAjustadaPorUsuarioId() != null));
+        }
+        BigDecimal nota = notasEtapa.findByPostulacionIdAndEtapaCodigo(postulacion.getId(), ETAPA)
+                .map(NotaEtapa::getPuntaje).orElse(null);
+        return new FotoPorCriterios(nota, postulacion.getGrupoPrioridad(),
+                postulacion.getEstadoCodigo(), respuestasCalificadas);
+    }
+
     /**
      * La nota del Perfil Integral con los pesos que la vacante tiene ahora, y el grupo.
      * Ni IA ni máquina de estados: el cuerpo común de los dos recálculos sin mover.
@@ -640,8 +797,11 @@ public class PuenteCalificacionIaImpl implements PuenteCalificacionIa {
                                 ResultadoEvaluador resultado, boolean porCriterios,
                                 boolean tecnico) {
         Long postulacionId = postulacion.getId();
-        List<Long> mias = abiertas(evaluacionId).stream()
-                .map(RespuestaAbierta::respuestaId).toList();
+        List<RespuestaAbierta> suyas = abiertas(evaluacionId);
+        List<Long> mias = suyas.stream().map(RespuestaAbierta::respuestaId).toList();
+        // El texto de cada respuesta: la señal de 0 solo vale si su cita está en él.
+        Map<Long, String> textoDe = new HashMap<>();
+        suyas.forEach(r -> textoDe.put(r.respuestaId(), r.respuesta()));
 
         // En un banco CRITERIOS el agente no trae puntaje: trae los criterios, y el número
         // lo cuenta el código. Para la regla dura (R11) hace falta saber de qué pregunta es
@@ -665,6 +825,8 @@ public class PuenteCalificacionIaImpl implements PuenteCalificacionIa {
                 continue;
             }
             BigDecimal puntaje;
+            boolean senalCero = false;
+            String explicacion = nota.explicacion();
             if (porCriterios) {
                 if (nota.cumpleSenalCero() == null || nota.c1Episodio() == null
                         || nota.c2Autoria() == null || nota.c3Dato() == null
@@ -674,9 +836,24 @@ public class PuenteCalificacionIaImpl implements PuenteCalificacionIa {
                             nota.respuestaId());
                     continue;
                 }
+                // En el banco CAZATALENTOS la señal de 0 tiene que enseñarse en la respuesta,
+                // como cualquier nota: sin su cita no se aplica (ver
+                // FormulasCazatalentos.senalDeCeroSostenida). Lo que se guarda es lo que de
+                // verdad contó, para que el panel no enseñe «cumple la señal» junto a un puntaje
+                // que no es 0. El cuestionario técnico sigue como antes del 08/12/2026: su
+                // formato no pide la cita, así que su señal vale tal cual la marca el modelo.
+                senalCero = tecnico ? nota.cumpleSenalCero()
+                        : FormulasCazatalentos.senalDeCeroSostenida(nota.cumpleSenalCero(),
+                                nota.evidenciaSenalCero(), textoDe.get(nota.respuestaId()));
+                if (nota.cumpleSenalCero() && !senalCero) {
+                    log.info("Respuesta {}: el agente marcó la señal de 0 sin una cita que esté en "
+                            + "la respuesta; no se aplica", nota.respuestaId());
+                    explicacion = explicacion + " (La señal de 0 no se aplicó: no se pudo "
+                            + "mostrar en la respuesta.)";
+                }
                 Pregunta pregunta = preguntaDeRespuesta.get(nota.respuestaId());
                 puntaje = BigDecimal.valueOf(FormulasCazatalentos.puntaje(
-                        nota.cumpleSenalCero(), nota.c1Episodio(), nota.c2Autoria(),
+                        senalCero, nota.c1Episodio(), nota.c2Autoria(),
                         nota.c3Dato(), nota.c4Incomodidad(),
                         pregunta == null ? null
                                 : LectorBancoCazatalentos.topeSinDato(pregunta.getLogicaInterna())));
@@ -698,12 +875,12 @@ public class PuenteCalificacionIaImpl implements PuenteCalificacionIa {
                 continue;
             }
             fila.setPuntaje(puntaje);
-            fila.setExplicacion(nota.explicacion());
+            fila.setExplicacion(explicacion);
             fila.setEvidenciaCitada(nota.evidenciaCitada());
             fila.setConfianza(acotar(nota.confianza(), CIEN));
             fila.setEjecucionIaId(ejecucionIaId);
             if (porCriterios) {
-                fila.setCumpleSenalCero(nota.cumpleSenalCero());
+                fila.setCumpleSenalCero(senalCero);
                 fila.setC1Episodio(nota.c1Episodio());
                 fila.setC2Autoria(nota.c2Autoria());
                 fila.setC3Dato(nota.c3Dato());
@@ -1040,6 +1217,32 @@ public class PuenteCalificacionIaImpl implements PuenteCalificacionIa {
                     + "propias les falta la nota de alguna abierta", postulacionId);
             return null;
         }
+        /*
+         * ⚠️ **Y la evaluación sin entregar tampoco da nota** (08/12/2026), por la misma regla.
+         *
+         * `completa()` mira si a alguna abierta CON TEXTO le falta su nota; una en blanco vale 0
+         * sin preguntarle a nadie, y eso es justo para quien entregó. Para quien no entregó —la
+         * evaluación PENDIENTE, EN_CURSO o VENCIDA, que al cierre no se califica (V78)— todo
+         * estaba «en blanco», así que salía «completa» con un cero y la nota del currículum
+         * arrastrada hacia abajo. Así se escribieron 24 notas en las vacantes 22, 23 y 26: la
+         * criba de la tanda armó el retrato de gente que aún no había respondido, el retrato
+         * guardó la nota, y los recálculos sin IA la volvieron a firmar. Se corta aquí y no en
+         * cada camino: todos los que escriben esta nota pasan por este método.
+         *
+         * Solo con preguntas propias, que es donde la regla de arriba ya decía «ni con el
+         * currículum solo». El banco sin método NO entra, a propósito: ahí lo no respondido no
+         * suma ningún cero (notaCombinada devuelve nulo sin respuestas) y la nota sale del
+         * currículum a solas, que es justo lo que pide la criba de un currículum suelto o de
+         * la tanda antes de que nadie responda (FlujoCalificacionIaIT). CRITERIOS tampoco: su
+         * índice ya exige todas las respuestas calificadas (CalificacionCriterios).
+         */
+        if (banco != null && sinEntregar(postulacion(postulacionId))) {
+            notasEtapa.findByPostulacionIdAndEtapaCodigo(postulacionId, ETAPA)
+                    .ifPresent(notasEtapa::delete);
+            log.info("La postulación {} no tiene nota de Perfil Integral: no ha entregado su "
+                    + "evaluación", postulacionId);
+            return null;
+        }
         Map<String, BigDecimal> pesos = pesosComponente
                 .findByVersionPesosId(vacante.getVersionPesosId()).stream()
                 .collect(Collectors.toMap(PesoComponentePerfil::getComponente,
@@ -1107,6 +1310,14 @@ public class PuenteCalificacionIaImpl implements PuenteCalificacionIa {
         fila.setCalculadaEn(Instant.now());
         notasEtapa.save(fila);
         return nota;
+    }
+
+    /** Si tiene evaluación y no la entregó (PENDIENTE, EN_CURSO o VENCIDA). */
+    private boolean sinEntregar(Postulacion postulacion) {
+        return postulacion.getEvaluacionId() != null
+                && evaluaciones.findById(postulacion.getEvaluacionId())
+                        .map(e -> !EVALUACION_ENTREGADA.equals(e.getEstado()))
+                        .orElse(false);
     }
 
     /**

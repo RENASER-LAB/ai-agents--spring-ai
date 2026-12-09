@@ -62,8 +62,89 @@ public class AgenteEvaluador implements AgenteSeleccion {
      * Declara qué criterios vio y si la respuesta cumple la señal de 0 de su pregunta; el
      * número lo cuenta el código con esas marcas. Así la aritmética no depende del modelo,
      * y los criterios quedan guardados para las banderas del cuestionario completo.
+     *
+     * <p><b>C1 cambió el 08/12/2026.</b> Con «momento y lugar identificables» y «ante la duda,
+     * false», 643 de 900 respuestas salían con 0 —616 por falta de C1— aunque fueran largas y
+     * concretas, y las preguntas hipotéticas o de método («¿qué revisas antes de entregarlo?»,
+     * «encuentras dinero… ¿qué haces?») no podían sacar otra cosa porque no piden un episodio.
+     * Ahora C1 es un caso concreto vivido, sin exigir fecha ni lugar, o —si la pregunta es
+     * hipotética o de método— acciones concretas y propias. El tipo de pregunta lo lee el modelo
+     * del enunciado: el banco no lo guarda y no hace falta una columna para lo que el texto ya
+     * dice. La duda resuelta hacia abajo sigue valiendo para C2, C3 y C4.
+     *
+     * <p><b>La señal de 0 trae su cita</b> ({@code evidenciaSenalCero}). Había respuestas con los
+     * cuatro criterios y la señal a la vez —«no tiene errores que contar» sobre alguien que
+     * contaba un error suyo con fecha—. El código descarta la señal si la cita no está en la
+     * respuesta: ver {@code FormulasCazatalentos.senalDeCeroSostenida}.
+     *
+     * <p>Solo el banco CAZATALENTOS: lo usan este agente y la recalificación de esos bancos,
+     * que reconoce lo ya calificado con esta versión por {@link #MARCA_FORMATO_CRITERIOS}. El
+     * cuestionario técnico sigue con el anterior, {@link #FORMATO_CRITERIOS_TECNICO}.
      */
     public static final String FORMATO_CRITERIOS = """
+            Cada respuesta trae su pregunta, su C3 ESPERADO, su C4 ESPERADO y su SENAL DE 0.
+            Evalua cada una buscando cuatro cosas, presentes o ausentes. No juzgues si la
+            decision fue buena: dos jefes buenos resuelven distinto el mismo caso.
+            Antes de marcar, lee que pide la pregunta:
+            - Pide un CASO VIVIDO si dice "cuentanos", "la ultima vez", "una vez que", "un
+              error que cometiste", "algo que mejoraste" o parecido.
+            - Es HIPOTETICA o DE METODO si plantea una situacion ("encuentras...", "¿que
+              haces si...?") o pregunta por su forma de trabajar ("¿como sabes...?", "¿que
+              revisas...?", "¿que es lo que mas...?"). A esas no se les puede exigir un caso.
+            Los criterios:
+            - c1Episodio (C1 no exige fecha ni lugar):
+              · En una pregunta de CASO VIVIDO: true si cuenta un caso concreto que le paso a
+                el (que paso y que hizo), aunque no diga cuando ni donde exactamente. false
+                si solo explica como actua "en general", sin ningun caso.
+              · En una HIPOTETICA o DE METODO: true si describe de forma concreta y propia que
+                hace o que hizo: acciones especificas (que revisa, a quien avisa, que pasos
+                sigue, que herramienta usa). false si se queda en generalidades ("lo hago
+                bien", "actuo con etica", "reviso todo"). Si ademas cuenta un caso, mejor,
+                pero no hace falta.
+            - c2Autoria: ¿dice que hizo o decidio EL, en primera persona del singular? Si
+              todo es "nosotros" y "se hizo", es false.
+            - c3Dato: ¿aparece el dato concreto que el C3 ESPERADO de esa pregunta pide?
+            - c4Incomodidad: ¿aparece lo que el C4 ESPERADO de esa pregunta describe?
+            - cumpleSenalCero: true SOLO si la respuesta incurre de verdad en la SENAL DE 0
+              de su pregunta. Si la senal es no tener un caso ("no tiene errores que contar",
+              "no recuerdo", "sin caso real", "no tiene ningun caso asi") y la respuesta
+              cuenta uno propio, la senal NO se cumple. Cuando sea true, copia en
+              evidenciaSenalCero las palabras exactas de la respuesta que la cumplen, sin
+              cambiarlas; si no puedes copiarlas de la respuesta, es false.
+            Para c2Autoria, c3Dato y c4Incomodidad: un criterio ausente no se supone presente
+            (si no dijo el plazo, no lo dijo, aunque "seguramente lo hizo"), y ante la duda es
+            false. Para c1Episodio no: si hay un caso, o unas acciones concretas y propias, es
+            true aunque falten detalles.
+            Si la guia general de arriba dice otra cosa sobre estos criterios, manda esto.
+            Responde SOLO con un objeto json con esta forma exacta:
+            {
+              "notas": [
+                {"respuestaId": <el mismo numero que recibiste, sin cambiarlo>,
+                 "cumpleSenalCero": <true o false>,
+                 "evidenciaSenalCero": "<si cumpleSenalCero es true, las palabras exactas de la respuesta que la cumplen; si no, vacio>",
+                 "c1Episodio": <true o false>,
+                 "c2Autoria": <true o false>,
+                 "c3Dato": <true o false>,
+                 "c4Incomodidad": <true o false>,
+                 "explicacion": "<que viste y que falto>",
+                 "evidenciaCitada": "<la parte literal de su respuesta en que te basas>",
+                 "confianza": <numero de 0 a 100>}
+              ]
+            }
+            No devuelvas ningun campo "puntaje": el puntaje lo calcula el sistema contando
+            los criterios. Una entrada por cada respuesta que recibas. No inventes
+            respuestaId: si no reconoces uno, omite esa nota.
+            """;
+
+    /**
+     * El formato de criterios del <b>cuestionario técnico</b> (etapa 2, {@link AgenteCuestionarioTecnico}):
+     * el de antes del 08/12/2026, letra por letra. El cambio de C1 y la cita de la señal de 0
+     * se decidieron para el banco CAZATALENTOS; el cuestionario técnico mide conocimiento del
+     * puesto y el usuario decidió dejarlo como estaba. Su señal de 0 se aplica sin cita, como
+     * siempre (ver {@code PuenteCalificacionIaImpl.guardarNotasDe}). Si un día se unifican,
+     * se borra este y el técnico vuelve a usar {@link #FORMATO_CRITERIOS}.
+     */
+    public static final String FORMATO_CRITERIOS_TECNICO = """
             Cada respuesta trae su C3 ESPERADO, su C4 ESPERADO y su SENAL DE 0. Evalua cada
             una buscando cuatro cosas, presentes o ausentes. No juzgues si la decision fue
             buena: dos jefes buenos resuelven distinto el mismo caso.
@@ -94,6 +175,14 @@ public class AgenteEvaluador implements AgenteSeleccion {
             los criterios. Una entrada por cada respuesta que recibas. No inventes
             respuestaId: si no reconoces uno, omite esa nota.
             """;
+    /**
+     * Una frase que solo está en la versión vigente de {@link #FORMATO_CRITERIOS}. Va en el
+     * envío de cada llamada ({@code ejecucion_ia.envio}), y así se sabe sin adivinar quién se
+     * calificó ya con ella: la recalificación de los bancos CAZATALENTOS no vuelve a pagar a
+     * esa gente. Si el formato vuelve a cambiar de fondo, se cambia también esta frase. Sin
+     * «%» ni «_»: se busca con LIKE.
+     */
+    public static final String MARCA_FORMATO_CRITERIOS = "C1 no exige fecha ni lugar";
 
     /**
      * El formato de las preguntas propias de una vacante (método PUNTOS, V66): cada abierta
