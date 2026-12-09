@@ -60,6 +60,35 @@ class RegistroTrabajosIaLlamadaSueltaTest {
     }
 
     @Test
+    @DisplayName("la marca es la de la plantilla (09/12/2026): lo calificado con el formato del 08/12 no sale al día")
+    void laMarcaEsLaDeLaPlantilla() {
+        // La frase del 08/12 sigue en el texto, pero ya no identifica la versión vigente: hay
+        // envíos que la llevan y se hicieron sin la regla de la plantilla.
+        assertThat(AgenteEvaluador.MARCA_FORMATO_CRITERIOS)
+                .isEqualTo("Una plantilla generica no es un caso")
+                .isNotEqualTo("C1 no exige fecha ni lugar");
+        assertThat(AgenteEvaluador.FORMATO_CRITERIOS).contains("C1 no exige fecha ni lugar");
+    }
+
+    @Test
+    @DisplayName("una plantilla de conductas en pasado no da C1, y sin C1 por plantilla tampoco C2 ni C4")
+    void unaPlantillaNoEsUnCaso() {
+        assertThat(AgenteEvaluador.FORMATO_CRITERIOS)
+                .contains("Una plantilla generica no es un caso",
+                        "aunque este en pasado o en primera persona",
+                        "al menos un detalle propio de esa situacion",
+                        "con quien o con que, que cambio, o un paso, herramienta o cifra",
+                        "Sin ninguno, c1Episodio es false.",
+                        "Si c1Episodio es false porque la respuesta es una plantilla generica, c2Autoria y",
+                        "c4Incomodidad tambien son false")
+                // Lo del 08/12 sigue: no se exige fecha ni lugar, ni un caso a la hipotética.
+                .contains("aunque no diga cuando ni donde exactamente",
+                        "A esas no se les puede exigir un caso",
+                        "true aunque falten detalles");
+        assertThat(AgenteEvaluador.FORMATO_CRITERIOS_TECNICO).doesNotContain("plantilla");
+    }
+
+    @Test
     @DisplayName("la llamada suelta nace TERMINADA y sin postulación: ni el barrido ni las barreras la ven")
     void anotaLaLlamadaSuelta() {
         when(trabajos.saveAndFlush(any(TrabajoIa.class))).thenAnswer(i -> i.getArgument(0));

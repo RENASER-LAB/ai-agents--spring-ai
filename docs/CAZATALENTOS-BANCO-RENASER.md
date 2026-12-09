@@ -102,6 +102,13 @@ contado sin fecha, y a preguntas que ni piden un caso. Desde el 08/12/2026, el E
   avisa, qué pasos sigue—; no, si se queda en generalidades («lo hago bien», «actúo con ética»).
 - **Para C1 no vale «ante la duda, no»**: si hay un caso, o acciones concretas y propias, está
   aunque falten detalles. Para C2, C3 y C4 la regla sigue igual.
+- **Una plantilla no es un caso** (09/12/2026): una lista de conductas que valdría para cualquiera
+  («le di más autonomía», «le brindé apoyo», «le establecí objetivos claros»), aunque esté en pasado
+  y en primera persona, no da C1. Hace falta al menos un detalle propio de esa situación: qué pasó,
+  con quién o con qué, qué cambió, o un paso, herramienta o cifra concretos. Si C1 cae por eso,
+  caen también C2 y C4. Lo añadió una simulación con respuestas reales en la que esas listas
+  pasaban de 0 a 3; las que cuentan un hecho («empecé a informar plazos definidos») o pasos
+  concretos siguen igual.
 
 **La señal de 0 solo se aplica si se puede enseñar.** Se cumple solo si la respuesta incurre de
 verdad en ella —si la señal es «no tiene un caso» y la respuesta cuenta uno, no se cumple— y la IA
