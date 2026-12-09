@@ -134,7 +134,52 @@ public final class DtosCalificacionIa {
     public record NotaRespuestaIa(Long respuestaId, BigDecimal puntaje, String explicacion,
                                   String evidenciaCitada, BigDecimal confianza,
                                   Boolean cumpleSenalCero, Boolean c1Episodio, Boolean c2Autoria,
-                                  Boolean c3Dato, Boolean c4Incomodidad) {
+                                  Boolean c3Dato, Boolean c4Incomodidad,
+                                  String evidenciaSenalCero) {
+
+        /**
+         * Sin la cita de la señal de 0: la de todos los caminos que no son CRITERIOS y la de las
+         * notas leídas de la base, donde esa cita no se guarda.
+         */
+        public NotaRespuestaIa(Long respuestaId, BigDecimal puntaje, String explicacion,
+                               String evidenciaCitada, BigDecimal confianza,
+                               Boolean cumpleSenalCero, Boolean c1Episodio, Boolean c2Autoria,
+                               Boolean c3Dato, Boolean c4Incomodidad) {
+            this(respuestaId, puntaje, explicacion, evidenciaCitada, confianza, cumpleSenalCero,
+                    c1Episodio, c2Autoria, c3Dato, c4Incomodidad, null);
+        }
+    }
+
+    // ============ EVALUADOR · recalificar los bancos CAZATALENTOS (08/12/2026) ============
+
+    /**
+     * Alguien a quien se puede volver a calificar con el formato vigente de CRITERIOS: sigue en
+     * curso en una vacante abierta que rinde el banco de su nivel, entregó la evaluación y ya
+     * tiene retrato y notas de la IA.
+     *
+     * @param ejecucionesDeLaIa las llamadas que pusieron sus notas abiertas, sin las ajustadas a
+     *                          mano: dicen si ya se calificó con el formato vigente
+     */
+    public record CandidataPorCriterios(Long postulacionId, Long organizacionId, Long vacanteId,
+                                        String vacante, String estado, boolean sigueEnElPerfil,
+                                        BigDecimal notaPerfil, String grupo, int abiertas,
+                                        java.util.Set<Long> ejecucionesDeLaIa) {
+    }
+
+    /** Una respuesta abierta tal como está calificada. */
+    public record RespuestaCalificada(Long respuestaId, String pregunta, BigDecimal puntaje,
+                                      Boolean cumpleSenalCero, Boolean c1Episodio,
+                                      Boolean c2Autoria, Boolean c3Dato, Boolean c4Incomodidad,
+                                      boolean ajustadaAMano) {
+    }
+
+    /** La calificación de una postulación en un momento: cada abierta, la nota, el grupo y la etapa. */
+    public record FotoPorCriterios(BigDecimal notaPerfil, String grupo, String estado,
+                                   List<RespuestaCalificada> respuestas) {
+    }
+
+    /** Lo que había y lo que queda tras recalificar (o lo que quedaría, si se simula). */
+    public record RecalificacionAplicada(FotoPorCriterios antes, FotoPorCriterios despues) {
     }
 
     // ==================== EVALUADOR · preguntas propias (método PUNTOS, V66) ====================

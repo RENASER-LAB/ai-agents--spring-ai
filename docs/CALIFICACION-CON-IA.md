@@ -319,6 +319,49 @@ no se rehace**: el retrato lee sus notas guardadas.
 
 ---
 
+## Recalificar los bancos CAZATALENTOS con C1 sin fecha ni lugar (comando de una vez, 08/12/2026)
+
+El 08/12/2026 cambió cómo el Evaluador lee los bancos del nivel (Supervisión y Operativo, método
+`CRITERIOS`; ver [El banco RENASER](CAZATALENTOS-BANCO-RENASER.md), «El método de calificación»):
+**C1 ya no exige fecha ni lugar**, a las preguntas hipotéticas o de método no se les exige un caso, y
+**la señal de 0 solo se aplica si la IA copia las palabras de la respuesta que la cumplen**. Vale para
+lo que se califique desde el despliegue. **El cuestionario técnico de la etapa 2 no cambia**: sigue
+con el formato de criterios anterior y su señal de 0 se aplica sin cita (decisión del usuario). Para rehacer lo de antes hay otro comando de una vez,
+`scripts/recalificar-cazatalentos.py`, contra
+`/api/v1/panel/plataforma/recalificacion-cazatalentos` (permiso `administrar_plataforma` y ser de
+la organización plataforma).
+
+**Tras desplegar, en este orden:**
+
+1. **Sin nada** (modo de prueba): lista a quién alcanza, quién ya está al día y cuántas llamadas
+   costaría. **No llama a la IA ni cambia nada.**
+2. **`--simular`** (mejor primero con `--limite 3`): llama a la IA persona a persona y apunta en un
+   informe JSONL su nota, su grupo y cada respuesta **antes y después, sin guardar nada**: el backend
+   hace la cuenta entera y la deshace. Sirve para ver cuánto se mueve antes de decidir. Solo queda
+   escrita la llamada en la bitácora de la IA, que cuenta para el tope.
+3. **`--confirmar`**: lo mismo, guardando.
+
+**A quién toca.** Solo a quien **sigue en curso en una vacante abierta que rinde el banco de su
+nivel** y donde no se ha contratado a nadie, con la evaluación **entregada y ya calificada** por la
+IA. Las vacantes cerradas quedan como historia: sus notas sostienen decisiones ya tomadas, y
+rehacerlas cambiaría la razón escrita de un descarte sin poder deshacerlo. Quien aún no entregó no
+entra: lo calificará el formato nuevo cuando entregue.
+
+**Qué rehace.** Solo el Evaluador, una llamada por persona (unos 45 s, hasta ~80). Con
+`deepseek-flash`, ~0,006 USD por llamada: unas 50 personas en diciembre de 2026, ~0,30 USD por
+pasada (~0,60 con la simulación). No pasa por la cola: así la simulación puede enseñar el después.
+
+- **Nadie cambia de etapa por esto, y no se dispara el pase automático** —ni siquiera a quien espera
+  en «por confirmar» y ahora llega a la mínima: lo decide una persona—. Tampoco sale ningún correo,
+  campana ni WhatsApp, que salen de las transiciones. Se guardan las notas de las respuestas, la nota
+  del Perfil Integral y el grupo, y queda en la auditoría (`recalificar_cazatalentos`).
+- **Lo que una persona ajustó a mano no se pisa.**
+- **No se rehace el retrato ni los textos del informe**: el potencial, los hallazgos y lo que el
+  redactor escribió siguen siendo los de antes; la nota y el grupo sí cambian.
+- **Se puede cortar y repetir**: quien ya se recalificó con el formato vigente sale «al día» y no se
+  vuelve a pagar; quien tiene una calificación en marcha sale «en marcha»; si la IA falla con
+  alguien, conserva lo que tenía y vuelve a salir.
+
 ## Los cuatro grupos de prioridad
 
 Al final, cada candidato cae en uno:
@@ -362,6 +405,31 @@ suman 100. Cambia cómo se llega a la nota, no quién la pone:
 solo el currículum, esa cifra ya no dice la verdad: la evaluación existe y todavía no suma. Se
 queda sin nota hasta que las abiertas la tengan, en vez de un número provisional que se leería
 como definitivo.
+
+⚠️ **Y sin entregar la evaluación tampoco hay nota (08/12/2026).** Lo de arriba miraba si a alguna
+abierta *con texto* le faltaba su nota; las en blanco valen 0 sin preguntar a nadie. Para quien
+todavía no había entregado —evaluación pendiente, a medias o vencida— todo estaba «en blanco», así
+que el banco salía completo con un 0 y la nota del Perfil Integral se calculaba con el currículum
+arrastrado hacia abajo. Así quedaron **24 notas** en las vacantes 22, 23 y 26: la criba de una tanda
+armó el retrato de gente que no había respondido y los recálculos posteriores la volvieron a firmar.
+Desde aquí, **con preguntas propias ningún camino escribe esa nota si la evaluación no está
+entregada**, y la `V99` quita las 24 que quedaron, con su grupo. Con el banco sin método no cambia
+nada, a propósito: ahí lo no respondido no suma ningún cero y la nota es la del currículum a solas,
+que es lo que da la criba de un currículum suelto; el banco CAZATALENTOS ya exigía todas las
+respuestas calificadas. Nadie cambia de etapa por esto: en
+el ranking salen sin nota y sin grupo, al final y con su estado escrito, como cualquiera que aún no
+tiene nota; en la ficha, la evaluación sigue «en curso» o «vencida». Cuando entregue, se califica
+como siempre.
+
+**Y «Calificar la tanda» ya no alcanza a quien está respondiendo.** Era la puerta por la que
+entraron esas 24: la tanda pasaba a «calificando» a quien seguía en su turno y, al acabar, a «por
+confirmar» con su correo. Desde el 08/12/2026 se salta a quien tiene sin entregar una evaluación de
+preguntas propias o del banco CAZATALENTOS: sigue en su turno, sin nota y sin aviso, y la respuesta
+dice cuántos siguen respondiendo y cuántos tienen la evaluación vencida sin entregar. **El botón
+«Cribar el CV» de la ficha sigue la misma regla**: con una de esas evaluaciones sin entregar responde
+que está respondiendo su evaluación (o que venció) y no hace nada; y a quien ya salió del Perfil
+Integral lo califica sin devolverlo a «calificando». Con el banco sin método, la tanda y el botón
+siguen cribando el currículum, como antes.
 
 **Ajustar a mano una abierta.** Desde la ficha, quien tiene `ajustar_nota` corrige la nota de una
 abierta —o la pone, si la IA no pudo— con un motivo escrito. La nota que había puesto la IA se

@@ -141,6 +141,7 @@ class ServicioPerfilIntegralPanelImplTest {
     @Mock private com.renaser.ai.ai_engine.prueba.repository.IntentoPruebaRepository intentos;
     @Mock private com.renaser.ai.ai_engine.pesos.repository.PesoEtapaRepository pesosEtapa;
     @Mock private com.renaser.ai.ai_engine.resena.service.LectorDeResenas lectorResenas;
+    @Mock private com.renaser.ai.ai_engine.perfilintegral.repository.VersionBancoRepository versionesBanco;
 
     @InjectMocks
     private ServicioPerfilIntegralPanelImpl servicio;
@@ -1086,6 +1087,67 @@ class ServicioPerfilIntegralPanelImplTest {
         verify(cola).encolarCribaFina(1L);
     }
 
+    /** Una postulación en su turno con una evaluación (id 500 + id) de la versión dada. */
+    private Postulacion respondiendo(Long id, Long versionBanco, String estadoEvaluacion) {
+        Postulacion p = candidato(id, null, null);
+        p.setEstadoCodigo("PERFIL_TURNO_CANDIDATO");
+        p.setEvaluacionId(500L + id);
+        evaluacionesDeLaTanda.add(com.renaser.ai.ai_engine.perfilintegral.entity.Evaluacion.builder()
+                .id(500L + id).versionBancoNivelId(versionBanco).estado(estadoEvaluacion).build());
+        return p;
+    }
+
+    private final List<com.renaser.ai.ai_engine.perfilintegral.entity.Evaluacion> evaluacionesDeLaTanda =
+            new ArrayList<>();
+
+    private void conBancos() {
+        when(evaluaciones.findAllById(any())).thenReturn(evaluacionesDeLaTanda);
+        lenient().when(versionesBanco.findAllById(any())).thenReturn(List.of(
+                com.renaser.ai.ai_engine.perfilintegral.entity.VersionBanco.builder()
+                        .id(70L).metodoCalificacion("PUNTOS").build(),
+                com.renaser.ai.ai_engine.perfilintegral.entity.VersionBanco.builder()
+                        .id(80L).metodoCalificacion("CRITERIOS").build(),
+                com.renaser.ai.ai_engine.perfilintegral.entity.VersionBanco.builder()
+                        .id(90L).metodoCalificacion(null).build()));
+    }
+
+    @Test
+    @DisplayName("Quien responde preguntas propias o el banco CAZATALENTOS sin entregar se queda en su turno, sin nota y sin aviso")
+    void quienRespondeUnBancoPorPreguntasNoEntraEnLaTanda() {
+        Postulacion propias = respondiendo(1L, 70L, "EN_CURSO");
+        Postulacion cazatalentos = respondiendo(2L, 80L, "PENDIENTE");
+        conCurriculum(propias, cazatalentos);
+        sinRetrato(1L, 2L);
+        candidatos(propias, cazatalentos);
+        conBancos();
+
+        var tanda = servicio.calificarTanda(quien, VACANTE);
+
+        assertThat(tanda.candidatos()).isZero();
+        assertThat(tanda.mensaje()).contains("2 personas siguen respondiendo su evaluación");
+        verify(cola, never()).encolarCribaFina(any());
+        verify(maquina, never()).transicionar(any(), anyString(), any(), any(),
+                org.mockito.ArgumentMatchers.anyBoolean(), org.mockito.ArgumentMatchers.anyBoolean(), any());
+        assertThat(propias.getEstadoCodigo()).isEqualTo("PERFIL_TURNO_CANDIDATO");
+    }
+
+    @Test
+    @DisplayName("Con el banco sin método se sigue cribando el currículum de quien aún no respondió; con lo entregado, se califica")
+    void elBancoSinMetodoYLoEntregadoSiEntran() {
+        Postulacion sinMetodo = respondiendo(1L, 90L, "PENDIENTE");
+        Postulacion entregada = respondiendo(2L, 70L, "TERMINADA");
+        conCurriculum(sinMetodo, entregada);
+        sinRetrato(1L, 2L);
+        candidatos(sinMetodo, entregada);
+        conBancos();
+        when(cola.encolarCribaFina(any())).thenReturn(true);
+
+        assertThat(servicio.calificarTanda(quien, VACANTE).candidatos()).isEqualTo(2);
+
+        verify(cola).encolarCribaFina(1L);
+        verify(cola).encolarCribaFina(2L);
+    }
+
     @Test
     void aQuienYaAvanzoNoSeLeArrastraHaciaAtras() {
         // El fallo que este botón podía introducir. Alcanza a quien no tiene nota definitiva,
@@ -1215,6 +1277,98 @@ class ServicioPerfilIntegralPanelImplTest {
         assertThat(servicio.cribarCv(quien, 1L).estado()).isEqualTo("SIN_CAMBIOS");
         verify(auditoria, never()).registrar(anyLong(), any(), anyString(), anyString(),
                 anyLong(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Una tanda con alguien respondiendo y alguien con la evaluación vencida lo dice sin contradecirse")
+    void laTandaDistingueVencidasYNoDiceQueNoHabiaNadie() {
+        Postulacion propias = respondiendo(1L, 70L, "EN_CURSO");
+        Postulacion vencida = respondiendo(2L, 80L, "VENCIDA");
+        conCurriculum(propias, vencida);
+        sinRetrato(1L, 2L);
+        candidatos(propias, vencida);
+        conBancos();
+
+        String mensaje = servicio.calificarTanda(quien, VACANTE).mensaje();
+
+        assertThat(mensaje)
+                .doesNotContain("No había nadie sin calificar")
+                .contains("1 persona sigue respondiendo su evaluación: se calificará al entregarla")
+                .contains("1 persona tiene la evaluación vencida sin entregar");
+        verify(cola, never()).encolarCribaFina(any());
+    }
+
+    @Test
+    void elMensajeDeLaTandaSinNadieNiPendientesNoCambia() {
+        assertThat(ServicioPerfilIntegralPanelImpl.mensajeDeLaTanda("Cajero", 0, 0, 0))
+                .isEqualTo("No había nadie sin calificar en «Cajero».");
+        assertThat(ServicioPerfilIntegralPanelImpl.mensajeDeLaTanda("Cajero", 3, 2, 0))
+                .startsWith("3 currículums en cola.")
+                .endsWith("2 personas siguen respondiendo su evaluación: se calificarán al entregarla.");
+        assertThat(ServicioPerfilIntegralPanelImpl.mensajeDeLaTanda("Cajero", 1, 0, 2))
+                .startsWith("1 currículum en cola.")
+                .endsWith("2 personas tienen la evaluación vencida sin entregar: no se les califica sin sus respuestas.");
+    }
+
+    @Test
+    @DisplayName("Cribar el CV de quien responde preguntas propias o el banco CAZATALENTOS se rechaza con el motivo: sin cola ni transición")
+    void laCribaSueltaNoSacaDeSuTurnoAQuienResponde() {
+        Postulacion p = respondiendo(1L, 80L, "EN_CURSO");
+        when(postulaciones.findByIdAndOrganizacionId(1L, ORGANIZACION)).thenReturn(Optional.of(p));
+        conCurriculum(p);
+        catalogoDeEstados();
+        conBancos();
+
+        assertThatThrownBy(() -> servicio.cribarCv(quien, 1L))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Está respondiendo su evaluación: se calificará al entregarla");
+        verify(cola, never()).encolarCribaCv(anyLong());
+        verify(maquina, never()).transicionar(any(), anyString(), any(), any(),
+                anyBoolean(), anyBoolean(), any());
+    }
+
+    @Test
+    void laCribaSueltaDeUnaVencidaLoDice() {
+        Postulacion p = respondiendo(1L, 70L, "VENCIDA");
+        when(postulaciones.findByIdAndOrganizacionId(1L, ORGANIZACION)).thenReturn(Optional.of(p));
+        conCurriculum(p);
+        catalogoDeEstados();
+        conBancos();
+
+        assertThatThrownBy(() -> servicio.cribarCv(quien, 1L))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("venció sin entregarse");
+        verify(cola, never()).encolarCribaCv(anyLong());
+    }
+
+    @Test
+    @DisplayName("Con el banco sin método la criba suelta sigue: encola y pasa a «calificando»")
+    void laCribaSueltaConElBancoSinMetodoSigue() {
+        Postulacion p = respondiendo(1L, 90L, "PENDIENTE");
+        when(postulaciones.findByIdAndOrganizacionId(1L, ORGANIZACION)).thenReturn(Optional.of(p));
+        conCurriculum(p);
+        catalogoDeEstados();
+        conBancos();
+        when(cola.encolarCribaCv(1L)).thenReturn(true);
+
+        assertThat(servicio.cribarCv(quien, 1L).estado()).isEqualTo("ENCOLADA");
+        verify(maquina).transicionar(eq(p), eq("PERFIL_CALIFICANDO"), any(), any(),
+                anyBoolean(), anyBoolean(), any());
+    }
+
+    @Test
+    @DisplayName("La criba suelta de quien ya salió del Perfil Integral lo califica pero no lo arrastra hacia atrás")
+    void laCribaSueltaNoArrastraAQuienYaAvanzo() {
+        Postulacion p = enEstado(candidato(1L, null, null), "PRUEBA_TURNO_CANDIDATO");
+        when(postulaciones.findByIdAndOrganizacionId(1L, ORGANIZACION)).thenReturn(Optional.of(p));
+        conCurriculum(p);
+        catalogoDeEstados();
+        when(maquina.sigueEnLaEtapa(p, "PERFIL_INTEGRAL")).thenReturn(false);
+        when(cola.encolarCribaCv(1L)).thenReturn(true);
+
+        assertThat(servicio.cribarCv(quien, 1L).estado()).isEqualTo("ENCOLADA");
+        verify(maquina, never()).transicionar(any(), anyString(), any(), any(),
+                anyBoolean(), anyBoolean(), any());
     }
 
     // ============ El alcance del permiso que se está usando ============

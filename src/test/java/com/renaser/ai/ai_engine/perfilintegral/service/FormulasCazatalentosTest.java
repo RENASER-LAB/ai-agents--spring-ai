@@ -183,4 +183,65 @@ class FormulasCazatalentosTest {
                     .hasMessageContaining("PIL_DIRECCION");
         }
     }
+
+    @Nested
+    @DisplayName("La señal de 0 se sostiene solo con su cita en la respuesta (08/12/2026)")
+    class SenalDeCero {
+
+        private static final String RESPUESTA = "En marzo cargué mal un pedido. Avisé a mi jefa "
+                + "esa misma tarde y lo corregimos al día siguiente.";
+
+        @Test
+        @DisplayName("Marcada y con una cita que está en la respuesta: se aplica")
+        void conCitaSeAplica() {
+            assertThat(FormulasCazatalentos.senalDeCeroSostenida(true, "avisé a mi jefa", RESPUESTA))
+                    .isTrue();
+        }
+
+        @Test
+        @DisplayName("Sin cita, o con una que la respuesta no dice: no se aplica (el caso de la pid 1210)")
+        void sinCitaNoSeAplica() {
+            assertThat(FormulasCazatalentos.senalDeCeroSostenida(true, null, RESPUESTA)).isFalse();
+            assertThat(FormulasCazatalentos.senalDeCeroSostenida(true, "  ", RESPUESTA)).isFalse();
+            assertThat(FormulasCazatalentos.senalDeCeroSostenida(true,
+                    "No tiene errores que contar", RESPUESTA)).isFalse();
+        }
+
+        @Test
+        @DisplayName("Sin marcar no hay señal, traiga lo que traiga")
+        void sinMarcarNoHaySenal() {
+            assertThat(FormulasCazatalentos.senalDeCeroSostenida(false, "avisé a mi jefa", RESPUESTA))
+                    .isFalse();
+        }
+
+        @Test
+        @DisplayName("Ignora mayúsculas, comillas y espacios; con «…» vale si cada trozo está")
+        void toleraElCopiado() {
+            assertThat(FormulasCazatalentos.senalDeCeroSostenida(true,
+                    "«CARGUÉ   mal un pedido»", RESPUESTA)).isTrue();
+            assertThat(FormulasCazatalentos.senalDeCeroSostenida(true,
+                    "cargué mal un pedido … lo corregimos", RESPUESTA)).isTrue();
+            assertThat(FormulasCazatalentos.senalDeCeroSostenida(true,
+                    "cargué mal un pedido … y nadie se enteró", RESPUESTA)).isFalse();
+        }
+
+        @Test
+        @DisplayName("Ignora la puntuación, las tildes y los espacios raros que el modelo pone o quita")
+        void toleraPuntuacionYTildes() {
+            assertThat(FormulasCazatalentos.senalDeCeroSostenida(true,
+                    "Avise a mi jefa esa misma tarde.", RESPUESTA)).isTrue();
+            assertThat(FormulasCazatalentos.senalDeCeroSostenida(true,
+                    "cargué mal un pedido, avisé a mi jefa", RESPUESTA)).isTrue();
+            assertThat(FormulasCazatalentos.senalDeCeroSostenida(true,
+                    "[...] lo corregimos al día siguiente", RESPUESTA)).isTrue();
+            assertThat(FormulasCazatalentos.senalDeCeroSostenida(true, "…", RESPUESTA)).isFalse();
+        }
+
+        @Test
+        @DisplayName("Sin C1 el puntaje sigue siendo 0: lo que cambió es qué cuenta como C1, no la regla")
+        void sinC1SigueSiendoCero() {
+            assertThat(FormulasCazatalentos.puntaje(false, false, true, true, true)).isZero();
+            assertThat(FormulasCazatalentos.puntaje(false, true, true, true, true)).isEqualTo(4);
+        }
+    }
 }

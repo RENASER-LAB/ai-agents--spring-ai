@@ -9,6 +9,12 @@ import com.renaser.ai.ai_engine.perfilintegral.dto.DtosCalificacionIa.InsumoResp
 import com.renaser.ai.ai_engine.perfilintegral.dto.DtosCalificacionIa.ResultadoCv;
 import com.renaser.ai.ai_engine.perfilintegral.dto.DtosCalificacionIa.ResultadoEvaluador;
 import com.renaser.ai.ai_engine.perfilintegral.dto.DtosCalificacionIa.ResultadoPerfil;
+import com.renaser.ai.ai_engine.perfilintegral.dto.DtosCalificacionIa.CandidataPorCriterios;
+import com.renaser.ai.ai_engine.perfilintegral.dto.DtosCalificacionIa.RecalificacionAplicada;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 
 /**
  * La única puerta entre el motor de agentes y la selección de personal.
@@ -137,6 +143,37 @@ public interface PuenteCalificacionIa {
      * una nota que ahora llega a la mínima lo mueve el equipo, como al cambiar la mínima.
      */
     void recalcularConOtrosPesos(Long postulacionId);
+
+    // ---------- Recalificar los bancos CAZATALENTOS con el formato vigente (08/12/2026) ----------
+
+    /**
+     * A quién se puede volver a calificar con el formato vigente de CRITERIOS: postulaciones en
+     * curso (ni contratadas, ni descartadas, ni cerradas) de vacantes abiertas, ni archivadas ni
+     * eliminadas, que rinden el banco de su nivel, donde todavía no se contrató a nadie; con la
+     * evaluación entregada, con retrato y con al menos una nota abierta puesta por la IA.
+     *
+     * <p>Las vacantes cerradas quedan como historia, con la nota con que se decidió: la misma
+     * regla que la recalificación por la fecha y que {@code scripts/recalificar-banco.py}.
+     *
+     * @param soloVacantes nulo o vacío es todas las abiertas
+     */
+    List<CandidataPorCriterios> candidatasPorCriterios(Set<Long> soloVacantes);
+
+    /** La misma regla para una sola postulación: vacío si hoy no se puede recalificar. */
+    Optional<CandidataPorCriterios> candidataPorCriterios(Long postulacionId);
+
+    /**
+     * Guarda las notas nuevas de las abiertas de un banco CRITERIOS y rehace la nota del Perfil
+     * Integral y el grupo, <b>sin mover a nadie de etapa y sin avisar al pase automático</b>; y
+     * devuelve cómo estaba y cómo queda.
+     *
+     * <p>Corre en la transacción de quien llama: si esa transacción se deshace, no queda nada
+     * escrito. Es lo que usa la simulación para enseñar el «después» con la misma cuenta que se
+     * aplicaría de verdad. Las mismas redes que al calificar: lo ajustado a mano no se pisa,
+     * media tanda revienta, y la señal de 0 sin su cita no cuenta.
+     */
+    RecalificacionAplicada recalificarPorCriterios(Long postulacionId, Long ejecucionIaId,
+                                                   ResultadoEvaluador resultado);
 
     // ---------- El cuestionario técnico de la vacante (etapa 2) ----------
     // Lo mismo contra el otro examen de la postulación. El método es siempre CRITERIOS y la

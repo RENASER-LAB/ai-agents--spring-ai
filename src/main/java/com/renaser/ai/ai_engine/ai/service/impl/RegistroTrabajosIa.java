@@ -157,6 +157,56 @@ public class RegistroTrabajosIa {
         return new java.util.HashSet<>(ejecuciones.idsConEnvioQueLleva(ejecucionIaIds, FechaDeHoyParaLaIa.REGLA));
     }
 
+    /** Cuáles de estas ejecuciones se hicieron con el formato vigente de CRITERIOS. */
+    @Transactional(readOnly = true)
+    public java.util.Set<Long> conElFormatoDeCriteriosVigente(java.util.Collection<Long> ejecucionIaIds) {
+        if (ejecucionIaIds == null || ejecucionIaIds.isEmpty()) {
+            return java.util.Set.of();
+        }
+        return new java.util.HashSet<>(ejecuciones.idsConEnvioQueLleva(ejecucionIaIds,
+                AgenteEvaluador.MARCA_FORMATO_CRITERIOS));
+    }
+
+    /**
+     * Anota una llamada que no pasa por la cola: la de la recalificación de los bancos
+     * CAZATALENTOS, que llama al modelo en la misma petición. {@code ejecucion_ia} exige un
+     * trabajo (RF-146: toda llamada queda escrita), y este es ese trabajo.
+     *
+     * <p>⚠️ <b>Nace TERMINADO y sin postulación</b>, a propósito. Sin postulación, ningún «cómo va»
+     * de la cola ni ninguna barrera del retrato lo ve: los que miran a una persona la buscan por
+     * {@code postulacion_id}, y esta queda en {@code referencia_id}. Y terminado, el barrido de
+     * los atascados no lo toca: si el proceso muriera a mitad de la llamada, un EN_CURSO volvería
+     * a la cola y el agente lo atendería como una calificación de verdad —una simulación acabaría
+     * escribiendo notas—.
+     */
+    @Transactional
+    public TrabajoIa anotarLlamadaSuelta(Long organizacionId, String agenteCodigo,
+                                         String referenciaTabla, Long referenciaId, String modo) {
+        Instant ahora = Instant.now();
+        return trabajos.saveAndFlush(TrabajoIa.builder()
+                .organizacionId(organizacionId)
+                .agenteCodigo(agenteCodigo)
+                .modo(modo)
+                .referenciaTabla(referenciaTabla)
+                .referenciaId(referenciaId)
+                .estado("TERMINADO")
+                .intentos(1)
+                .tomadoEn(ahora)
+                .terminadoEn(ahora)
+                .creadoEn(ahora)
+                .build());
+    }
+
+    /** La llamada suelta no salió: queda FALLIDO, sin reintento (el reintento es volver a pedirla). */
+    @Transactional
+    public void marcarLlamadaSueltaFallida(Long trabajoIaId) {
+        trabajos.findById(trabajoIaId).ifPresent(trabajo -> {
+            trabajo.setEstado("FALLIDO");
+            trabajo.setTerminadoEn(Instant.now());
+            trabajos.save(trabajo);
+        });
+    }
+
     /** El porqué del último intento fallido de un trabajo, o vacío si no quedó escrito. */
     @Transactional(readOnly = true)
     public Optional<String> motivoDelUltimoFallo(Long trabajoIaId) {

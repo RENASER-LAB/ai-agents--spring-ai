@@ -90,6 +90,9 @@ class PuenteCalificacionIaPorPuntosTest {
     @Mock private DatosDeLaVacanteParaIa datosDeLaVacante;
     // El recálculo avisa al pase automático (V72): sin esto, avisos sería nulo
     @Mock private org.springframework.context.ApplicationEventPublisher avisos;
+    // El método del banco: sin stub es null (banco sin método), como en el banco v3.
+    @Mock private CalificacionCriterios calificacionCriterios;
+    @Mock private com.renaser.ai.ai_engine.perfilintegral.repository.RespuestaRepository respuestas;
     @InjectMocks private PuenteCalificacionIaImpl puente;
 
     private final Postulacion postulacion = Postulacion.builder().id(POSTULACION).organizacionId(1L)
@@ -101,7 +104,8 @@ class PuenteCalificacionIaPorPuntosTest {
     void armar() {
         lenient().when(postulaciones.findById(POSTULACION)).thenReturn(Optional.of(postulacion));
         lenient().when(evaluaciones.findById(EVALUACION)).thenReturn(Optional.of(
-                Evaluacion.builder().id(EVALUACION).versionBancoNivelId(VERSION).build()));
+                Evaluacion.builder().id(EVALUACION).versionBancoNivelId(VERSION)
+                        .estado("TERMINADA").build()));
         lenient().when(porPuntos.versionPorPuntos(VERSION)).thenReturn(Optional.of(version));
     }
 
@@ -382,5 +386,95 @@ class PuenteCalificacionIaPorPuntosTest {
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("0–4");
         assertThatThrownBy(() -> PuenteCalificacionIaImpl.exigirEscalaDeCuatro(1L, new BigDecimal("-1")))
                 .isInstanceOf(IllegalStateException.class);
+    }
+
+    // ============ Sin entregar no hay nota (08/12/2026) ============
+
+    /** La vacante y el puesto, con pesos a medias entre currículum y evaluación, y una nota vieja. */
+    private NotaEtapa conNotaViejaYEvaluacion(String estadoEvaluacion) {
+        lenient().when(evaluaciones.findById(EVALUACION)).thenReturn(Optional.of(
+                Evaluacion.builder().id(EVALUACION).versionBancoNivelId(VERSION)
+                        .estado(estadoEvaluacion).build()));
+        when(vacantes.findById(13L)).thenReturn(Optional.of(Vacante.builder().id(13L)
+                .versionPesosId(3L).puestoId(4L).build()));
+        when(puestos.findById(4L)).thenReturn(Optional.of(Puesto.builder().id(4L)
+                .nivelPuestoCodigo("EJECUCION").build()));
+        lenient().when(pesosComponente.findByVersionPesosId(3L)).thenReturn(List.of(
+                PesoComponentePerfil.builder().componente("CV").peso(new BigDecimal("20")).build(),
+                PesoComponentePerfil.builder().componente("EVALUACION").peso(new BigDecimal("20")).build()));
+        NotaEtapa vieja = NotaEtapa.builder().postulacionId(POSTULACION).etapaCodigo("PERFIL_INTEGRAL")
+                .puntaje(new BigDecimal("31")).versionPesosId(3L).build();
+        lenient().when(notasEtapa.findByPostulacionIdAndEtapaCodigo(POSTULACION, "PERFIL_INTEGRAL"))
+                .thenReturn(Optional.of(vieja));
+        lenient().when(perfiles.findByPostulacionId(POSTULACION)).thenReturn(Optional.empty());
+        postulacion.setGrupoPrioridad("NO_PRIORIZADO");
+        return vieja;
+    }
+
+    @Test
+    @DisplayName("Preguntas propias sin entregar: lo no respondido no cuenta como 0; se quitan la nota y el grupo, nadie se mueve")
+    void puntosSinEntregarNoDaNota() {
+        NotaEtapa vieja = conNotaViejaYEvaluacion("EN_CURSO");
+        // Lo que pasaba: con todo en blanco, el banco salía «completo» con un 0.
+        lenient().when(calificacion.notaDelBancoPorPuntos(POSTULACION)).thenReturn(
+                new ServicioCalificacion.NotaDelBanco(BigDecimal.ZERO, true, null, 0, null, Map.of()));
+
+        puente.recalcularConOtrosPesos(POSTULACION);
+
+        verify(notasEtapa).delete(vieja);
+        verify(notasEtapa, never()).save(any());
+        assertThat(postulacion.getGrupoPrioridad()).isNull();
+        assertThat(postulacion.getEstadoCodigo()).isEqualTo("PERFIL_CALIFICANDO");
+        verifyNoInteractions(maquina, avisos);
+    }
+
+    @Test
+    @DisplayName("Banco sin método y evaluación sin entregar: la nota es la del currículum a solas, como pide la criba suelta")
+    void sinMetodoSinEntregarSeQuedaConElCurriculum() {
+        NotaEtapa vieja = conNotaViejaYEvaluacion("PENDIENTE");
+        when(calificacion.resumenDeLoCerrado(POSTULACION))
+                .thenReturn(new ServicioCalificacion.ResumenCerrado(BigDecimal.ZERO, 0));
+        when(criterios.findByEtapaCodigoAndVersionPlantillaPruebaIdIsNullOrderByOrden("PERFIL_INTEGRAL"))
+                .thenReturn(List.of(Criterio.builder().id(1L).build()));
+        when(pesosCriterio.findByVersionPesosIdAndNivelPuestoCodigo(3L, "EJECUCION")).thenReturn(List.of(
+                PesoCriterio.builder().criterioId(1L).peso(BigDecimal.ONE).build()));
+        when(notasCriterio.findByPostulacionId(POSTULACION)).thenReturn(List.of(
+                NotaCriterio.builder().criterioId(1L).puntaje(new BigDecimal("66")).build()));
+        when(parametros.entero(any(), any(), org.mockito.ArgumentMatchers.anyInt())).thenReturn(80, 65);
+
+        puente.recalcularConOtrosPesos(POSTULACION);
+
+        verify(notasEtapa, never()).delete(any());
+        assertThat(vieja.getPuntaje()).isEqualByComparingTo("66");
+    }
+
+    @Test
+    @DisplayName("CRITERIOS no entra en la regla: una VENCIDA completa de antes de la V78 conserva su cálculo")
+    void criteriosVencidaSigueCalculandose() {
+        NotaEtapa vieja = conNotaViejaYEvaluacion("VENCIDA");
+        lenient().when(calificacionCriterios.metodoDe(postulacion)).thenReturn("CRITERIOS");
+        when(calificacion.resumenDeLoCerrado(POSTULACION))
+                .thenReturn(new ServicioCalificacion.ResumenCerrado(new BigDecimal("70"), 20));
+        when(parametros.entero(any(), any(), org.mockito.ArgumentMatchers.anyInt())).thenReturn(80, 65);
+
+        puente.recalcularConOtrosPesos(POSTULACION);
+
+        verify(notasEtapa, never()).delete(any());
+        verify(notasEtapa).save(vieja);
+    }
+
+    @Test
+    @DisplayName("Preguntas propias entregadas: la nota se calcula como siempre")
+    void puntosEntregadaDaNota() {
+        NotaEtapa vieja = conNotaViejaYEvaluacion("TERMINADA");
+        when(calificacion.notaDelBancoPorPuntos(POSTULACION)).thenReturn(
+                new ServicioCalificacion.NotaDelBanco(new BigDecimal("80"), true, null, 0, null, Map.of()));
+        when(parametros.entero(any(), any(), org.mockito.ArgumentMatchers.anyInt())).thenReturn(80, 65);
+
+        puente.recalcularConOtrosPesos(POSTULACION);
+
+        verify(notasEtapa, never()).delete(any());
+        verify(notasEtapa).save(vieja);
+        assertThat(vieja.getPuntaje()).isEqualByComparingTo("80");
     }
 }

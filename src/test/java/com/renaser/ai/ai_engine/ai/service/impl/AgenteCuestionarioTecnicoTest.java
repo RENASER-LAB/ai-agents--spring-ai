@@ -76,13 +76,18 @@ class AgenteCuestionarioTecnicoTest {
 
         agente.ejecutar(trabajo());
 
-        // El formato es el del banco CAZATALENTOS, reutilizado tal cual: el modelo declara
-        // los criterios y el número lo cuenta el código.
+        // El formato de criterios de antes del 08/12/2026: el modelo declara los criterios y
+        // el número lo cuenta el código. El cambio de C1 y la cita de la señal de 0 son solo
+        // del banco CAZATALENTOS (decisión del usuario).
         ArgumentCaptor<String> formato = ArgumentCaptor.forClass(String.class);
         verify(ejecutor).ejecutar(any(), anyString(), formato.capture(), any(),
                 eq(ResultadoEvaluador.class));
-        assertThat(formato.getValue()).isEqualTo(AgenteEvaluador.FORMATO_CRITERIOS);
-        assertThat(formato.getValue()).contains("c1Episodio", "cumpleSenalCero");
+        assertThat(formato.getValue()).isEqualTo(AgenteEvaluador.FORMATO_CRITERIOS_TECNICO);
+        assertThat(formato.getValue())
+                .contains("c1Episodio", "cumpleSenalCero",
+                        "con momento y lugar identificables", "Ante la duda, el criterio es false")
+                .doesNotContain("evidenciaSenalCero", AgenteEvaluador.MARCA_FORMATO_CRITERIOS);
+        assertThat(AgenteEvaluador.FORMATO_CRITERIOS).isNotEqualTo(formato.getValue());
 
         verify(puente).guardarNotasTecnicas(POSTULACION, 99L, loQueDijo);
         verify(puente, never()).cerrarNotaTecnica(any());

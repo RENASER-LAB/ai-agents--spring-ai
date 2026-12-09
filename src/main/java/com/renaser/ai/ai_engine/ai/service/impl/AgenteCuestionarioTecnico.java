@@ -15,9 +15,10 @@ import org.springframework.stereotype.Component;
  * Califica las respuestas del cuestionario técnico de una vacante (etapa 2 del método).
  *
  * <p>Hace lo mismo que {@link AgenteEvaluador} con el banco CAZATALENTOS —contar los cuatro
- * criterios, sin poner el número— y por eso <b>reutiliza su {@code FORMATO_CRITERIOS} tal
- * cual</b>: el contrato con el modelo es el mismo y duplicarlo sería tener dos versiones de
- * la misma regla, que es como acaban divergiendo.
+ * criterios, sin poner el número— con el mismo contrato con el modelo. Hasta el 08/12/2026
+ * compartía su {@code FORMATO_CRITERIOS}; ese día el del banco cambió (C1 sin fecha ni lugar
+ * y la cita de la señal de 0) y el usuario decidió que el cuestionario técnico siguiera con el
+ * anterior: usa {@code AgenteEvaluador.FORMATO_CRITERIOS_TECNICO}, que es ese texto tal cual.
  *
  * <p>⚠️ <b>Entonces, ¿por qué una clase aparte y no el mismo agente?</b> Porque el código del
  * agente es la llave con la que la cola ordena su trabajo, y compartirlo rompía tres cosas a
@@ -73,11 +74,11 @@ public class AgenteCuestionarioTecnico implements AgenteSeleccion {
         log.info("EVALUADOR_TECNICO califica {} respuestas de la postulación {}",
                 insumo.respuestas().size(), trabajo.getPostulacionId());
 
-        // El mismo contrato que el banco CAZATALENTOS: el modelo declara los criterios y el
-        // código cuenta. Un cuestionario de vacante siempre es CRITERIOS (lo fija la V42), así
+        // El contrato del banco CAZATALENTOS de antes del 08/12/2026: el modelo declara los
+        // criterios y el código cuenta. Un cuestionario de vacante siempre es CRITERIOS (lo fija la V42), así
         // que aquí no hay nada que elegir.
         EjecutorAgenteIa.Ejecutado<ResultadoEvaluador> salida = ejecutor.ejecutar(
-                trabajo, OBJETIVO, AgenteEvaluador.FORMATO_CRITERIOS, insumo,
+                trabajo, OBJETIVO, AgenteEvaluador.FORMATO_CRITERIOS_TECNICO, insumo,
                 ResultadoEvaluador.class);
         puente.guardarNotasTecnicas(trabajo.getPostulacionId(), salida.ejecucionIaId(),
                 salida.resultado());
