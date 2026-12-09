@@ -56,6 +56,7 @@ class PuenteCalificacionIaCriteriosTest {
     @Mock private NotaRespuestaRepository notasRespuesta;
     @Mock private CalificacionCriterios calificacionCriterios;
     @Mock private CalificacionCuestionarioTecnico calificacionTecnica;
+    @Mock private com.renaser.ai.ai_engine.postulacion.repository.EstadoPostulacionRepository estadosPostulacion;
     // Para la recalificación, que recalcula la nota y el grupo sin mover a nadie.
     @Mock private com.renaser.ai.ai_engine.vacante.repository.VacanteRepository vacantes;
     @Mock private com.renaser.ai.ai_engine.vacante.repository.PuestoRepository puestos;
@@ -327,5 +328,212 @@ class PuenteCalificacionIaCriteriosTest {
         assertThat(deR18.getPuntaje()).isEqualByComparingTo(BigDecimal.ZERO);
         assertThat(deR18.getCumpleSenalCero()).isTrue();
         assertThat(deR18.getExplicacion()).doesNotContain("La señal de 0 no se aplicó");
+    }
+
+    // ============ A quién alcanza la recalificación de los bancos CAZATALENTOS ============
+
+    private static final Long VACANTE = 13L;
+
+    private com.renaser.ai.ai_engine.vacante.entity.Vacante vacante(Long id, String origen,
+                                                                   java.time.Instant archivada) {
+        return com.renaser.ai.ai_engine.vacante.entity.Vacante.builder().id(id).titulo("Supervisor")
+                .estado("PUBLICADA").origenPreguntas(origen).archivadaEn(archivada).build();
+    }
+
+    private Postulacion otra(Long id, Long vacanteId, String estado) {
+        return Postulacion.builder().id(id).vacanteId(vacanteId).evaluacionId(900L + id)
+                .estadoCodigo(estado).build();
+    }
+
+    /** La postulación de la clase lista para recalificar: entregada, con retrato y notas de la IA. */
+    private void entregadaConRetratoYNotasDeLaIa() {
+        postulacion.setVacanteId(VACANTE);
+        postulacion.setOrganizacionId(2L);
+        postulacion.setEstadoCodigo("PERFIL_POR_CONFIRMAR");
+        postulacion.setGrupoPrioridad("NO_PRIORIZADO");
+        lenient().when(estadosPostulacion.findAllByOrderByOrden()).thenReturn(List.of(
+                com.renaser.ai.ai_engine.postulacion.entity.EstadoPostulacion.builder()
+                        .codigo("PERFIL_POR_CONFIRMAR").esFinal(false).build(),
+                com.renaser.ai.ai_engine.postulacion.entity.EstadoPostulacion.builder()
+                        .codigo("CERRADA").esFinal(true).build()));
+        lenient().when(evaluaciones.findById(EVALUACION)).thenReturn(Optional.of(
+                com.renaser.ai.ai_engine.perfilintegral.entity.Evaluacion.builder()
+                        .id(EVALUACION).estado("TERMINADA").build()));
+        lenient().when(perfiles.findByPostulacionId(POSTULACION)).thenReturn(Optional.of(
+                com.renaser.ai.ai_engine.perfilintegral.entity.PerfilTalento.builder().id(5L).build()));
+        // R11 calificada por la IA (ejecución 700); R18 ajustada a mano: no cuenta como de la IA.
+        lenient().when(notasRespuesta.findByRespuestaIdIn(anyList())).thenReturn(List.of(
+                NotaRespuesta.builder().respuestaId(211L).puntaje(new BigDecimal("2"))
+                        .ejecucionIaId(700L).c1Episodio(true).c2Autoria(true).c3Dato(false)
+                        .c4Incomodidad(false).cumpleSenalCero(false).build(),
+                NotaRespuesta.builder().respuestaId(218L).puntaje(new BigDecimal("3"))
+                        .ejecucionIaId(701L).ajustadaPorUsuarioId(9L).build()));
+        lenient().when(notasEtapa.findByPostulacionIdAndEtapaCodigo(POSTULACION, "PERFIL_INTEGRAL"))
+                .thenReturn(Optional.of(com.renaser.ai.ai_engine.perfilintegral.entity.NotaEtapa.builder()
+                        .puntaje(new BigDecimal("31")).build()));
+        lenient().when(maquina.sigueEnLaEtapa(postulacion, "PERFIL_INTEGRAL")).thenReturn(true);
+    }
+
+    @Test
+    @DisplayName("La lista: solo vacantes abiertas con el banco de su nivel, sin archivar y sin contratados; dentro, solo quien sigue en curso")
+    void laListaFiltraVacantesYPostulaciones() {
+        entregadaConRetratoYNotasDeLaIa();
+        var abierta = vacante(VACANTE, "NIVEL", null);
+        var archivada = vacante(14L, "NIVEL", java.time.Instant.now());
+        var propias = vacante(15L, "PROPIAS", null);
+        var conContratado = vacante(16L, "NIVEL", null);
+        when(vacantes.findByEstadoAndEliminadaEnIsNullOrderByPublicadaEnDesc("PUBLICADA"))
+                .thenReturn(List.of(abierta, archivada, propias, conContratado));
+        when(postulaciones.findByVacanteIdOrderByCreadoEnDesc(VACANTE))
+                .thenReturn(List.of(postulacion, otra(2L, VACANTE, "CERRADA")));
+        when(postulaciones.findByVacanteIdOrderByCreadoEnDesc(16L))
+                .thenReturn(List.of(otra(3L, 16L, "CONTRATADO"), otra(4L, 16L, "PERFIL_POR_CONFIRMAR")));
+
+        var lista = puente.candidatasPorCriterios(null);
+
+        assertThat(lista).hasSize(1);
+        var c = lista.get(0);
+        assertThat(c.postulacionId()).isEqualTo(POSTULACION);
+        assertThat(c.organizacionId()).isEqualTo(2L);
+        assertThat(c.vacanteId()).isEqualTo(VACANTE);
+        assertThat(c.vacante()).isEqualTo("Supervisor");
+        assertThat(c.sigueEnElPerfil()).isTrue();
+        assertThat(c.notaPerfil()).isEqualByComparingTo("31");
+        assertThat(c.grupo()).isEqualTo("NO_PRIORIZADO");
+        assertThat(c.abiertas()).isEqualTo(2);
+        // Lo ajustado a mano no hace a nadie recalificable ni cuenta para saber si está al día.
+        assertThat(c.ejecucionesDeLaIa()).containsExactly(700L);
+        org.mockito.Mockito.verify(postulaciones, never()).findByVacanteIdOrderByCreadoEnDesc(14L);
+        org.mockito.Mockito.verify(postulaciones, never()).findByVacanteIdOrderByCreadoEnDesc(15L);
+    }
+
+    @Test
+    @DisplayName("La lista con «vacantes» solo mira esas")
+    void laListaConVacantesSoloMiraEsas() {
+        when(vacantes.findByEstadoAndEliminadaEnIsNullOrderByPublicadaEnDesc("PUBLICADA"))
+                .thenReturn(List.of(vacante(VACANTE, "NIVEL", null)));
+        when(estadosPostulacion.findAllByOrderByOrden()).thenReturn(List.of());
+
+        assertThat(puente.candidatasPorCriterios(java.util.Set.of(99L))).isEmpty();
+        org.mockito.Mockito.verify(postulaciones, never()).findByVacanteIdOrderByCreadoEnDesc(any());
+    }
+
+    @Test
+    @DisplayName("Una a una: entra con la evaluación entregada, retrato y notas de la IA")
+    void unaAUnaEntra() {
+        entregadaConRetratoYNotasDeLaIa();
+        when(vacantes.findById(VACANTE)).thenReturn(Optional.of(vacante(VACANTE, "NIVEL", null)));
+        when(postulaciones.findByVacanteIdOrderByCreadoEnDesc(VACANTE)).thenReturn(List.of(postulacion));
+
+        assertThat(puente.candidataPorCriterios(POSTULACION)).get()
+                .extracting(c -> c.ejecucionesDeLaIa()).isEqualTo(java.util.Set.of(700L));
+    }
+
+    @Test
+    @DisplayName("Una a una: no entra si la vacante no existe, está cerrada, eliminada o ya contrató")
+    void unaAUnaPorLaVacante() {
+        entregadaConRetratoYNotasDeLaIa();
+        when(vacantes.findById(VACANTE)).thenReturn(Optional.empty());
+        assertThat(puente.candidataPorCriterios(POSTULACION)).isEmpty();
+
+        var cerrada = vacante(VACANTE, "NIVEL", null);
+        cerrada.setEstado("CERRADA");
+        when(vacantes.findById(VACANTE)).thenReturn(Optional.of(cerrada));
+        assertThat(puente.candidataPorCriterios(POSTULACION)).isEmpty();
+
+        var eliminada = vacante(VACANTE, "NIVEL", null);
+        eliminada.setEliminadaEn(java.time.Instant.now());
+        when(vacantes.findById(VACANTE)).thenReturn(Optional.of(eliminada));
+        assertThat(puente.candidataPorCriterios(POSTULACION)).isEmpty();
+
+        when(vacantes.findById(VACANTE)).thenReturn(Optional.of(vacante(VACANTE, "NIVEL", null)));
+        when(postulaciones.findByVacanteIdOrderByCreadoEnDesc(VACANTE))
+                .thenReturn(List.of(postulacion, otra(2L, VACANTE, "CONTRATADO")));
+        assertThat(puente.candidataPorCriterios(POSTULACION)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Una a una: no entra en estado final, sin CRITERIOS, sin entregar, sin retrato, sin abiertas o sin notas de la IA")
+    void unaAUnaPorLaPostulacion() {
+        entregadaConRetratoYNotasDeLaIa();
+        when(vacantes.findById(VACANTE)).thenReturn(Optional.of(vacante(VACANTE, "NIVEL", null)));
+        when(postulaciones.findByVacanteIdOrderByCreadoEnDesc(VACANTE)).thenReturn(List.of(postulacion));
+
+        postulacion.setEstadoCodigo("CERRADA");
+        assertThat(puente.candidataPorCriterios(POSTULACION)).isEmpty();
+        postulacion.setEstadoCodigo("PERFIL_POR_CONFIRMAR");
+
+        when(calificacionCriterios.metodoDe(postulacion)).thenReturn("PUNTOS");
+        assertThat(puente.candidataPorCriterios(POSTULACION)).isEmpty();
+        when(calificacionCriterios.metodoDe(postulacion)).thenReturn("CRITERIOS");
+
+        when(evaluaciones.findById(EVALUACION)).thenReturn(Optional.of(
+                com.renaser.ai.ai_engine.perfilintegral.entity.Evaluacion.builder()
+                        .id(EVALUACION).estado("EN_CURSO").build()));
+        assertThat(puente.candidataPorCriterios(POSTULACION)).isEmpty();
+        when(evaluaciones.findById(EVALUACION)).thenReturn(Optional.of(
+                com.renaser.ai.ai_engine.perfilintegral.entity.Evaluacion.builder()
+                        .id(EVALUACION).estado("TERMINADA").build()));
+
+        when(perfiles.findByPostulacionId(POSTULACION)).thenReturn(Optional.empty());
+        assertThat(puente.candidataPorCriterios(POSTULACION)).isEmpty();
+        when(perfiles.findByPostulacionId(POSTULACION)).thenReturn(Optional.of(
+                com.renaser.ai.ai_engine.perfilintegral.entity.PerfilTalento.builder().id(5L).build()));
+
+        // Todo ajustado a mano: nada que recalificar.
+        when(notasRespuesta.findByRespuestaIdIn(anyList())).thenReturn(List.of(
+                NotaRespuesta.builder().respuestaId(211L).ejecucionIaId(700L).ajustadaPorUsuarioId(9L).build()));
+        assertThat(puente.candidataPorCriterios(POSTULACION)).isEmpty();
+
+        // Sin abiertas con texto.
+        when(respuestas.findByEvaluacionId(EVALUACION)).thenReturn(List.of());
+        assertThat(puente.candidataPorCriterios(POSTULACION)).isEmpty();
+
+        // Sin evaluación.
+        postulacion.setEvaluacionId(null);
+        assertThat(puente.candidataPorCriterios(POSTULACION)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("La foto de antes trae cada abierta con su pregunta, sus criterios y si se ajustó a mano")
+    void laFotoDeAntesTraeLasRespuestas() {
+        entregadaConRetratoYNotasDeLaIa();
+        when(vacantes.findById(VACANTE)).thenReturn(Optional.of(
+                com.renaser.ai.ai_engine.vacante.entity.Vacante.builder().id(VACANTE)
+                        .versionPesosId(2L).puestoId(4L).build()));
+        when(puestos.findById(4L)).thenReturn(Optional.of(
+                com.renaser.ai.ai_engine.vacante.entity.Puesto.builder().id(4L)
+                        .nivelPuestoCodigo("SUPERVISION").build()));
+        when(notasRespuesta.findByRespuestaId(any())).thenReturn(Optional.empty());
+        when(pesosComponente.findByVersionPesosId(2L)).thenReturn(List.of(
+                com.renaser.ai.ai_engine.pesos.entity.PesoComponentePerfil.builder()
+                        .componente("EVALUACION").peso(new BigDecimal("100")).build()));
+        when(calificacion.resumenDeLoCerrado(POSTULACION)).thenReturn(
+                new com.renaser.ai.ai_engine.perfilintegral.service.ServicioCalificacion.ResumenCerrado(
+                        new BigDecimal("70"), 10));
+        when(parametros.entero(any(), any(), org.mockito.ArgumentMatchers.anyInt())).thenReturn(80, 65);
+
+        var hecha = puente.recalificarPorCriterios(POSTULACION, 99L, new ResultadoEvaluador(List.of(
+                nota(211L, false, true, true, true, true),
+                nota(218L, false, true, true, true, true))));
+
+        var antes = hecha.antes();
+        assertThat(antes.estado()).isEqualTo("PERFIL_POR_CONFIRMAR");
+        assertThat(antes.respuestas()).hasSize(2);
+        var deR11 = antes.respuestas().get(0);
+        assertThat(deR11.respuestaId()).isEqualTo(211L);
+        assertThat(deR11.pregunta()).isEqualTo("R11");
+        assertThat(deR11.puntaje()).isEqualByComparingTo("2");
+        assertThat(deR11.c1Episodio()).isTrue();
+        assertThat(deR11.c3Dato()).isFalse();
+        assertThat(deR11.ajustadaAMano()).isFalse();
+        assertThat(antes.respuestas().get(1).ajustadaAMano()).isTrue();
+        verifyNoMoreTransiciones();
+    }
+
+    private void verifyNoMoreTransiciones() {
+        org.mockito.Mockito.verifyNoInteractions(avisos);
+        org.mockito.Mockito.verify(maquina, never()).transicionar(any(), any(), any(), any(),
+                org.mockito.ArgumentMatchers.anyBoolean(), org.mockito.ArgumentMatchers.anyBoolean(), any());
     }
 }

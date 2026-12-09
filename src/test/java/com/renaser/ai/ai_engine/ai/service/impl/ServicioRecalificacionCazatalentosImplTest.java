@@ -97,7 +97,7 @@ class ServicioRecalificacionCazatalentosImplTest {
         when(ejecutor.ejecutar(eq(trabajo), anyString(), eq(AgenteEvaluador.FORMATO_CRITERIOS),
                 eq(insumo), eq(ResultadoEvaluador.class)))
                 .thenReturn(new EjecutorAgenteIa.Ejecutado<>(800L, new ResultadoEvaluador(List.of())));
-        when(puente.recalificarPorCriterios(eq(POSTULACION), eq(800L), any()))
+        lenient().when(puente.recalificarPorCriterios(eq(POSTULACION), eq(800L), any()))
                 .thenReturn(new RecalificacionAplicada(antes, despues));
     }
 
@@ -195,5 +195,83 @@ class ServicioRecalificacionCazatalentosImplTest {
         assertThatThrownBy(() -> servicio.recalificar(otra, POSTULACION, true))
                 .isInstanceOf(AccessDeniedException.class);
         verifyNoInteractions(puente, ejecutor);
+    }
+
+    @Test
+    @DisplayName("La lista cuenta por separado a quien está al día y a quien tiene algo en marcha")
+    void listaCuentaCadaSituacion() {
+        CandidataPorCriterios alDia = new CandidataPorCriterios(2L, 2L, 33L, "Supervisor",
+                "PERFIL_POR_CONFIRMAR", true, null, null, 15, Set.of(701L));
+        CandidataPorCriterios enMarcha = new CandidataPorCriterios(3L, 2L, 33L, "Supervisor",
+                "PERFIL_CALIFICANDO", true, null, null, 15, Set.of(702L));
+        when(puente.candidatasPorCriterios(Set.of(33L))).thenReturn(List.of(candidata, alDia, enMarcha));
+        when(registro.conElFormatoDeCriteriosVigente(any())).thenReturn(Set.of(701L));
+        when(trabajos.findByPostulacionIdOrderByIdAsc(3L)).thenReturn(List.of(
+                TrabajoIa.builder().agenteCodigo(AgentePotencialRiesgo.CODIGO_AGENTE).estado("EN_CURSO").build()));
+        when(trabajos.findByPostulacionIdOrderByIdAsc(2L)).thenReturn(List.of(
+                // Uno vivo de otro agente, o uno terminado de los que califican, no frena.
+                TrabajoIa.builder().agenteCodigo("DATOS_CV").estado("PENDIENTE").build(),
+                TrabajoIa.builder().agenteCodigo(AgenteEvaluador.CODIGO_AGENTE).estado("TERMINADO").build()));
+
+        ListaCazatalentos lista = servicio.candidatas(QUIEN, Set.of(33L));
+
+        assertThat(lista.porRecalificar()).isEqualTo(1);
+        assertThat(lista.alDia()).isEqualTo(1);
+        assertThat(lista.enMarcha()).isEqualTo(1);
+        assertThat(lista.llamadasEstimadas()).isEqualTo(1);
+        assertThat(lista.candidatas()).extracting(c -> c.situacion())
+                .containsExactly("POR_RECALIFICAR", "AL_DIA", "EN_MARCHA");
+        assertThat(lista.candidatas().get(0).vacante()).isEqualTo("Supervisor de tienda");
+    }
+
+    @Test
+    @DisplayName("Un trabajo EN_ESPERA (tope o empresa suspendida) también cuenta como en marcha")
+    void enEsperaCuentaComoEnMarcha() {
+        when(trabajos.findByPostulacionIdOrderByIdAsc(POSTULACION)).thenReturn(List.of(
+                TrabajoIa.builder().agenteCodigo(AgenteEvaluador.CODIGO_AGENTE).estado("EN_ESPERA").build()));
+
+        assertThat(servicio.recalificar(QUIEN, POSTULACION, false).resultado()).isEqualTo("EN_MARCHA");
+        verifyNoInteractions(ejecutor);
+    }
+
+    @Test
+    @DisplayName("Con la IA apagada, sin saldo o con la empresa suspendida: SIN_IA con el motivo, sin llamar")
+    void sinIa() {
+        when(cola.porQueNoSePuedeUsarLaIa(2L)).thenReturn("La IA está apagada en este sistema");
+
+        ResultadoRecalificacion r = servicio.recalificar(QUIEN, POSTULACION, true);
+
+        assertThat(r.resultado()).isEqualTo("SIN_IA");
+        assertThat(r.motivo()).isEqualTo("La IA está apagada en este sistema");
+        verifyNoInteractions(ejecutor);
+        verify(registro, never()).anotarLlamadaSuelta(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Si aplicar falla, la transacción se deshace, no se audita y sale FALLIDA para reintentarla")
+    void aplicarFalla() {
+        conLaIaRespondiendo();
+        when(puente.recalificarPorCriterios(eq(POSTULACION), eq(800L), any()))
+                .thenThrow(new IllegalStateException());
+
+        ResultadoRecalificacion r = servicio.recalificar(QUIEN, POSTULACION, false);
+
+        assertThat(r.resultado()).isEqualTo("FALLIDA");
+        // Sin mensaje, el motivo es el nombre de la excepción: nunca un «null».
+        assertThat(r.motivo()).isEqualTo("IllegalStateException");
+        verify(transacciones).rollback(transaccion);
+        verifyNoInteractions(auditoria);
+    }
+
+    @Test
+    @DisplayName("Sin organización plataforma no se puede pedir; sin usuario, 403")
+    void sinPlataformaOSinUsuario() {
+        assertThatThrownBy(() -> servicio.candidatas(null, null))
+                .isInstanceOf(AccessDeniedException.class);
+        when(organizaciones.findByEsPlataformaTrue()).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> servicio.candidatas(QUIEN, null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("plataforma");
+        verifyNoInteractions(puente);
     }
 }
