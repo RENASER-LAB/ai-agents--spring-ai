@@ -79,8 +79,11 @@ class RegistroTrabajosIaLlamadaSueltaTest {
                         "al menos un detalle propio de esa situacion",
                         "con quien o con que, que cambio, o un paso, herramienta o cifra",
                         "Sin ninguno, c1Episodio es false.",
-                        "Si c1Episodio es false porque la respuesta es una plantilla generica, c2Autoria y",
-                        "c4Incomodidad tambien son false")
+                        "Nombrar a quien puede", "confirmarlo no es un detalle de lo que paso.",
+                        // El arrastre a C2 y C4 es solo para el caso vivido: a una hipotética no se
+                        // le pide un caso, y su C4 puede estar aunque C1 caiga.
+                        "En una pregunta de CASO VIVIDO, si c1Episodio es false porque la respuesta es una",
+                        "plantilla generica, c2Autoria y c4Incomodidad tambien son false")
                 // Lo del 08/12 sigue: no se exige fecha ni lugar, ni un caso a la hipotética.
                 .contains("aunque no diga cuando ni donde exactamente",
                         "A esas no se les puede exigir un caso",

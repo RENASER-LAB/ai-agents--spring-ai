@@ -115,7 +115,8 @@ public class AgenteEvaluador implements AgenteSeleccion {
                 caso ni son acciones concretas, aunque este en pasado o en primera persona.
                 Para true tiene que haber al menos un detalle propio de esa situacion: que
                 paso, con quien o con que, que cambio, o un paso, herramienta o cifra
-                concretos. Sin ninguno, c1Episodio es false.
+                concretos. Sin ninguno, c1Episodio es false. Nombrar a quien puede
+                confirmarlo no es un detalle de lo que paso.
             - c2Autoria: ¿dice que hizo o decidio EL, en primera persona del singular? Si
               todo es "nosotros" y "se hizo", es false.
             - c3Dato: ¿aparece el dato concreto que el C3 ESPERADO de esa pregunta pide?
@@ -130,9 +131,10 @@ public class AgenteEvaluador implements AgenteSeleccion {
             (si no dijo el plazo, no lo dijo, aunque "seguramente lo hizo"), y ante la duda es
             false. Para c1Episodio no: si hay un caso, o unas acciones concretas y propias, es
             true aunque falten detalles.
-            Si c1Episodio es false porque la respuesta es una plantilla generica, c2Autoria y
-            c4Incomodidad tambien son false: la primera persona de una plantilla no prueba
-            que lo hizo el, y la incomodidad tiene que verse en algo que paso.
+            En una pregunta de CASO VIVIDO, si c1Episodio es false porque la respuesta es una
+            plantilla generica, c2Autoria y c4Incomodidad tambien son false: la primera persona
+            de una plantilla no prueba que lo hizo el, y la incomodidad tiene que verse en algo
+            que paso.
             Si la guia general de arriba dice otra cosa sobre estos criterios, manda esto.
             Responde SOLO con un objeto json con esta forma exacta:
             {
