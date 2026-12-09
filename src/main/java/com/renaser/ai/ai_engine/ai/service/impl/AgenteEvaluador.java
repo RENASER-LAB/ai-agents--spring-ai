@@ -72,6 +72,14 @@ public class AgenteEvaluador implements AgenteSeleccion {
      * del enunciado: el banco no lo guarda y no hace falta una columna para lo que el texto ya
      * dice. La duda resuelta hacia abajo sigue valiendo para C2, C3 y C4.
      *
+     * <p><b>Una plantilla no es un caso (09/12/2026).</b> Con solo lo anterior, una simulación con
+     * respuestas reales dio C1, C2 y C4 a listas de conductas de manual en pasado («le di más
+     * autonomía… le brindé apoyo… le establecí objetivos claros») y C1 a «mover una marca de
+     * manera orgánica» sin antes ni después. C1 pide ahora al menos un detalle propio de la
+     * situación, y si C1 cae por plantilla caen también C2 y C4. Las que tienen un hecho o
+     * pasos concretos («empecé a informar plazos definidos», «verificaría la documentación…
+     * dejaría constancia… canales internos») siguen como estaban.
+     *
      * <p><b>La señal de 0 trae su cita</b> ({@code evidenciaSenalCero}). Había respuestas con los
      * cuatro criterios y la señal a la vez —«no tiene errores que contar» sobre alguien que
      * contaba un error suyo con fecha—. El código descarta la señal si la cita no está en la
@@ -101,6 +109,14 @@ public class AgenteEvaluador implements AgenteSeleccion {
                 sigue, que herramienta usa). false si se queda en generalidades ("lo hago
                 bien", "actuo con etica", "reviso todo"). Si ademas cuenta un caso, mejor,
                 pero no hace falta.
+              · Una plantilla generica no es un caso: una lista de conductas que valdria
+                para cualquier persona y cualquier puesto ("le di mas autonomia", "le brinde
+                apoyo y orientacion", "estableci objetivos claros y di seguimiento") no es un
+                caso ni son acciones concretas, aunque este en pasado o en primera persona.
+                Para true tiene que haber al menos un detalle propio de esa situacion: que
+                paso, con quien o con que, que cambio, o un paso, herramienta o cifra
+                concretos. Sin ninguno, c1Episodio es false. Nombrar a quien puede
+                confirmarlo no es un detalle de lo que paso.
             - c2Autoria: ¿dice que hizo o decidio EL, en primera persona del singular? Si
               todo es "nosotros" y "se hizo", es false.
             - c3Dato: ¿aparece el dato concreto que el C3 ESPERADO de esa pregunta pide?
@@ -115,6 +131,10 @@ public class AgenteEvaluador implements AgenteSeleccion {
             (si no dijo el plazo, no lo dijo, aunque "seguramente lo hizo"), y ante la duda es
             false. Para c1Episodio no: si hay un caso, o unas acciones concretas y propias, es
             true aunque falten detalles.
+            En una pregunta de CASO VIVIDO, si c1Episodio es false porque la respuesta es una
+            plantilla generica, c2Autoria y c4Incomodidad tambien son false: la primera persona
+            de una plantilla no prueba que lo hizo el, y la incomodidad tiene que verse en algo
+            que paso.
             Si la guia general de arriba dice otra cosa sobre estos criterios, manda esto.
             Responde SOLO con un objeto json con esta forma exacta:
             {
@@ -181,8 +201,12 @@ public class AgenteEvaluador implements AgenteSeleccion {
      * calificó ya con ella: la recalificación de los bancos CAZATALENTOS no vuelve a pagar a
      * esa gente. Si el formato vuelve a cambiar de fondo, se cambia también esta frase. Sin
      * «%» ni «_»: se busca con LIKE.
+     *
+     * <p>Hasta el 09/12/2026 era «C1 no exige fecha ni lugar», que sigue en el texto: se cambió
+     * a la frase de la plantilla porque ya había envíos con el formato anterior (una
+     * calificación real y la simulación), y con la marca vieja habrían salido al día.
      */
-    public static final String MARCA_FORMATO_CRITERIOS = "C1 no exige fecha ni lugar";
+    public static final String MARCA_FORMATO_CRITERIOS = "Una plantilla generica no es un caso";
 
     /**
      * El formato de las preguntas propias de una vacante (método PUNTOS, V66): cada abierta

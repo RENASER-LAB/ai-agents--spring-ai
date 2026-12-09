@@ -360,7 +360,9 @@ pasada (~0,60 con la simulación). No pasa por la cola: así la simulación pued
   redactor escribió siguen siendo los de antes; la nota y el grupo sí cambian.
 - **Se puede cortar y repetir**: quien ya se recalificó con el formato vigente sale «al día» y no se
   vuelve a pagar; quien tiene una calificación en marcha sale «en marcha»; si la IA falla con
-  alguien, conserva lo que tenía y vuelve a salir.
+  alguien, conserva lo que tenía y vuelve a salir. El formato vigente se reconoce por una frase que
+  va en el envío; desde el 09/12/2026 es «Una plantilla generica no es un caso», así que lo
+  calificado con el formato del 08/12 vuelve a salir pendiente.
 
 ## Los cuatro grupos de prioridad
 
