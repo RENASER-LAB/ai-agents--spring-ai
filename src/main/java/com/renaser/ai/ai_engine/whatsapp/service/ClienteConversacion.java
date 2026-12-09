@@ -48,19 +48,23 @@ public interface ClienteConversacion {
     void publicarEvento(Evento evento);
 
     /**
-     * {@code POST /v1/ex/vinculaciones} → 200 {@code {postulaciones: [{postulacionRef}]}} (V92,
-     * spec 034 del CRM): vincular sin mensaje las postulaciones de un número que ya habló con el
-     * bot. Con {@link #MOTIVO_ACTIVACION} el bot levanta su BAJA si la tenía y le manda la
-     * plantilla {@code avisos_activados}; con {@link #MOTIVO_NUEVA_POSTULACION} solo vincula.
-     * Idempotente por teléfono y postulación.
+     * {@code POST /v1/ex/vinculaciones} → 200 {@code {postulaciones: [{postulacionRef}],
+     * confirmacionEnviada}} (V92, specs 034 y 045 del CRM): vincular sin mensaje las postulaciones
+     * de un número, haya hablado o no con el bot. Con {@link #MOTIVO_ACTIVACION} el bot levanta su
+     * BAJA si la tenía y le manda la plantilla {@code avisos_activados} (como mucho una cada 24 h
+     * por número); con {@link #MOTIVO_NUEVA_POSTULACION} solo vincula, salvo a un número con el
+     * que nunca habló, al que primero confirma. Idempotente por teléfono y postulación. Si confirmó
+     * en esta llamada lo dice {@code confirmacionEnviada}.
      *
-     * <p>{@code 404 SIN_CONVERSACION} (el número nunca habló con el bot) y {@code 409 SUPRIMIDO} llegan
+     * <p>{@code 404 SIN_CONVERSACION} (un bot anterior a la spec 045 y un número que nunca le
+     * escribió) y {@code 409 SUPRIMIDO} llegan
      * en el {@code code} del error, como un {@link FalloDelBot} definitivo con ese código; ver
      * {@link FalloDelBot#esSinConversacion()} y {@link FalloDelBot#esSuprimido()}.
      *
-     * @return las referencias que quedaron vinculadas; una que el bot tenía cerrada no vuelve
+     * @return las referencias que quedaron vinculadas —una que el bot tenía cerrada no vuelve— y
+     *         si el bot encoló {@code avisos_activados} en esta llamada (ver {@link VinculacionAceptada})
      */
-    List<String> vincular(Vinculacion vinculacion);
+    VinculacionAceptada vincular(Vinculacion vinculacion);
 
     /**
      * {@code POST /v1/ex/recordatorios} → 202 (V97): el WhatsApp de las 24 horas a quien recibió
@@ -255,6 +259,21 @@ public interface ClienteConversacion {
         }
     }
 
+    /**
+     * El 200 de {@code /v1/ex/vinculaciones}: las referencias que quedaron con vínculo activo y
+     * {@code confirmacionEnviada}, que el bot pone a {@code true} solo si en esta llamada encoló
+     * {@code avisos_activados} (spec 045 del CRM). Es {@code false} si ya la mandó en las últimas
+     * 24 h, con una {@code NUEVA_POSTULACION} de un número que ya hablaba con él o ya tuvo su
+     * confirmación, sin plantilla aprobada, si su política la rechaza o sin nada que vincular. Un
+     * bot anterior que no lo trae, o lo trae nulo, cuenta como {@code false}: el portal solo dice
+     * «Te mandamos un WhatsApp para confirmarlo» cuando el bot dice que la envió.
+     */
+    record VinculacionAceptada(List<String> postulaciones, boolean confirmacionEnviada) {
+        public VinculacionAceptada {
+            postulaciones = List.copyOf(postulaciones);
+        }
+    }
+
     record Revocacion(String telefono, String postulacionRef, String motivo) {
         public Map<String, Object> comoCuerpo() {
             Map<String, Object> cuerpo = new LinkedHashMap<>();
@@ -306,7 +325,8 @@ public interface ClienteConversacion {
 
         /**
          * {@code 404 SIN_CONVERSACION} de {@code /v1/ex/vinculaciones}: el número nunca habló con
-         * el bot (V92). El portal cae entonces al camino con mensaje.
+         * un bot que todavía no escribe primero (V92). Desde el 09/12/2026 es un fallo de
+         * activación como los demás: no hay camino con mensaje.
          */
         public boolean esSinConversacion() {
             return SIN_CONVERSACION.equalsIgnoreCase(codigo);

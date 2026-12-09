@@ -715,13 +715,15 @@ tres parámetros —`recordatorios_activos` (encendido de salida), `recordatorio
 y `recordatorio_horas_antes_del_plazo` (24 y 24)— y dos textos de correo editables,
 `RECORDATORIO_EVALUACION` y `RECORDATORIO_PRUEBA`.
 
-### Por WhatsApp, si escribió primero (13/10/2026, beta)
+### Por WhatsApp, si lo encendió (13/10/2026, beta)
 
 Un tercer canal, solo en las vacantes de RENASER y con el parámetro `whatsapp_novedades_activo`
 encendido —nace apagado—. Desde la `V92` (24/11/2026) se enciende una vez para toda la cuenta en
-los ajustes de avisos del portal, con un clic si esa cuenta ya escribió desde su número; si no,
-escribe al bot desde el celular de su cuenta y queda vinculado (hasta la `V92`, el portal le
-ofrecía «Escribir por WhatsApp» en cada proceso mientras esperaba). Desde entonces:
+los ajustes de avisos del portal, y **desde la `V100` (09/12/2026) siempre con un clic**, sin
+escribir antes al bot: el bot le escribe primero para confirmarlo. Hasta entonces, si esa cuenta
+nunca había escrito desde su número, tenía que escribir al bot para quedar vinculado (y hasta la
+`V92`, el portal le ofrecía «Escribir por WhatsApp» en cada proceso mientras esperaba). Desde que
+queda activo:
 
 - **Solo le llegan los «te toca»**: `PRUEBA_DISPONIBLE` al pasar a la prueba y
   `POSTULACION_AVANZA` en los demás turnos que lo esperan. Ni recordatorios, ni cierres, ni
@@ -734,8 +736,9 @@ ofrecía «Escribir por WhatsApp» en cada proceso mientras esperaba). Desde ent
   encola cuando la transición ya se confirmó, en su propia transacción, y un fallo ahí no la
   deshace ni le quita al candidato el correo ni la campana. Lo manda un sondeo con hasta 5
   intentos, y una transición deja como mucho un aviso de cada tipo.
-- **Quien lo encendió con un número sin comprobar y nunca escribió no recibe nada**: el bot no
-  escribe primero.
+- **Quien se quedó esperando su mensaje antes de la `V100` no recibe nada**: la migración lo
+  dejó apagado, sin activarlo de oficio, y le siguen llegando el correo y la campana. Si lo
+  enciende, es con un clic como cualquiera.
 - **Al llegar a un estado final el vínculo se cierra sin avisar por WhatsApp**, avise o no la
   transición. Si escribe después, el bot le dice que no tiene procesos activos.
 - **Desde el 19/10/2026 (`V76`) EX ya guarda el resultado** de quien terminó con el vínculo

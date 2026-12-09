@@ -9,14 +9,11 @@ import java.time.Instant;
  * El interruptor de WhatsApp de la cuenta (V92): uno para todos sus procesos, los de hoy y los que
  * vengan, en la ventana «Ajustes de avisos» (la tuerca de la campana). Sustituye a la tarjeta de cada proceso.
  *
- * <p>Dos caminos al encenderlo, según el número de la cuenta:
- * <ul>
- *   <li><b>comprobado</b> —esta cuenta escribió alguna vez desde él—: con un clic. El bot vincula
- *       sus procesos vivos sin mensaje ({@code /v1/ex/vinculaciones}), levanta su BAJA si la tenía
- *       y le manda la plantilla de confirmación;</li>
- *   <li><b>sin comprobar</b>: se anuncia el número para cada proceso vivo y el portal abre el chat
- *       del bot; queda activo cuando escribe desde él.</li>
- * </ul>
+ * <p>Encenderlo es siempre un clic (specs/Ready/whatsapp-con-un-interruptor.md, 09/12/2026), haya
+ * escrito o no alguna vez desde ese número: el bot vincula sus procesos vivos sin mensaje
+ * ({@code /v1/ex/vinculaciones} con {@code ACTIVACION}), levanta su BAJA si la tenía y le manda la
+ * plantilla de confirmación. Ya no hay camino por mensaje: el portal no abre el chat para
+ * activarlo, y si el bot falla —también con {@code 404 SIN_CONVERSACION}— no se activa.
  */
 public interface InterruptorWhatsapp {
 
@@ -27,27 +24,30 @@ public interface InterruptorWhatsapp {
     record Estado(WhatsappDeLaCuenta whatsapp, boolean hayProcesoVivo, Instant ultimaPostulacion) {}
 
     /**
-     * Lo que hizo encenderlo: {@code resultado} es {@code ACTIVADO} o {@code POR_MENSAJE} (y
-     * entonces {@code enlace} es el chat del bot); {@code confirmacionEnviada}, si el bot le manda
-     * un mensaje para confirmarlo.
+     * Lo que hizo encenderlo: {@code resultado} es siempre {@code ACTIVADO};
+     * {@code confirmacionEnviada}, lo que dijo el bot: si en esta activación encoló la plantilla
+     * de confirmación. No la repite en 24 h por número (al apagar y volver a encender, por
+     * ejemplo), y sin procesos vivos no se le pide nada.
      */
-    record Activacion(String resultado, String enlace, boolean confirmacionEnviada) {}
+    record Activacion(String resultado, boolean confirmacionEnviada) {}
 
     Estado estado(Long personaId, Long usuarioId);
 
     /**
-     * Encenderlo: firma {@code WHATSAPP_CUENTA} (una vez por persona y versión) y sigue el camino
-     * que toque. La fila de sus preferencias queda bloqueada mientras dura.
+     * Encenderlo: firma {@code WHATSAPP_CUENTA} (una vez por persona y versión) y pide al bot la
+     * {@code ACTIVACION} de sus procesos vivos. La fila de sus preferencias queda bloqueada
+     * mientras dura.
      *
      * <p>409 ({@link WhatsappNoDisponibleException}) sin celular o con la beta apagada; 503
-     * ({@link WhatsappNoActivadoException}) si el bot falla o no contesta en el camino de un clic, y
-     * entonces no cambia nada: ni la BAJA, ni los vínculos, ni el interruptor.
+     * ({@link WhatsappNoActivadoException}) si el bot falla, no contesta o no conoce el número
+     * ({@code 404 SIN_CONVERSACION}), y entonces no cambia nada: ni la firma, ni la BAJA, ni los
+     * vínculos, ni el interruptor.
      */
     Activacion activar(ContextoUsuario quien, String ip, String userAgent);
 
     /**
      * Apagarlo: cierra todos sus vínculos vivos con {@code DEJAR_DE_RECIBIR}, omite sus avisos
-     * pendientes y se lo cuenta al bot. El número sigue comprobado: volver a encenderlo es un clic.
+     * pendientes y se lo cuenta al bot. Volver a encenderlo es un clic, como siempre.
      */
     void apagar(ContextoUsuario quien);
 

@@ -17,12 +17,14 @@ ruta del script de Drive y la del resultado de Meta) va en su propio
 ## La idea en una línea
 
 El candidato enciende WhatsApp en sus ajustes de avisos, la tuerca de la campana (`V92`; antes,
-«Escribir por WhatsApp» en cada proceso). Si su número ya está comprobado —esta cuenta escribió alguna vez desde él—, EX le pide al
-bot que **vincule sin mensaje** todos sus procesos vivos. Si no, EX le **anuncia** al bot ese número
-para cada proceso vivo; el candidato escribe primero desde él (diga lo que diga), el bot le pregunta
-a EX, EX lo **vincula** y le da sus novedades. Desde entonces EX le manda al bot los **avisos** de «te toca»,
-y le cuenta cuando el vínculo se **revoca**. Si el candidato escribe «BAJA» (solo esa palabra), el
-bot se lo cuenta a EX.
+«Escribir por WhatsApp» en cada proceso), y EX le pide al bot que **vincule sin mensaje** todos sus
+procesos vivos. **Desde el 09/12/2026 (`V100`) es siempre así, con un clic, haya escrito o no alguna
+vez desde ese número**: el bot (spec 045 del CRM, «El bot escribe primero a números nuevos») le
+manda primero la confirmación `avisos_activados`. Hasta entonces, con un número sin comprobar EX
+**anunciaba** el número y el candidato tenía que escribir primero; en el portal ese camino solo
+queda como respaldo de una postulación nueva que el bot no pudo vincular (ver `/v1/ex/esperas`). Desde
+entonces EX le manda al bot los **avisos** de «te toca», y le cuenta cuando el vínculo se
+**revoca**. Si el candidato escribe «BAJA» (solo esa palabra), el bot se lo cuenta a EX.
 
 ## Reglas comunes
 
@@ -89,7 +91,7 @@ Tiempo máximo de espera: 3 s.
 | `POST /v1/ex/esperas` | `{telefono, postulacionRef, caducaEn, consentimiento: {tipo, version, texto, aceptadoEn}}` | `204`. Repetida, renueva la caducidad y el consentimiento. |
 | `POST /v1/ex/avisos` | `{avisoId, telefono, postulacionRef, tipo, nombre, vacante, texto}` | `202 {avisoId}`. Repetida igual: `202 {avisoId}`. Repetida distinta: `409 aviso_distinto`. |
 | `POST /v1/ex/revocaciones` | `{telefono, postulacionRef, motivo}` | `204`, aunque no hubiera nada que cerrar. |
-| `POST /v1/ex/vinculaciones` (`V92`) | `{telefono, nombre, motivo, postulaciones: [{postulacionRef, vacante}], consentimiento: {texto, version, aceptadoEn}}` | `200 {postulaciones: [{postulacionRef}]}`. Si no, `404` con `code: "SIN_CONVERSACION"` o `409` con `code: "SUPRIMIDO"`, en el formato de error de siempre del bot. |
+| `POST /v1/ex/vinculaciones` (`V92`) | `{telefono, nombre, motivo, postulaciones: [{postulacionRef, vacante}], consentimiento: {texto, version, aceptadoEn}}` | `200 {postulaciones: [{postulacionRef}], confirmacionEnviada}` (`confirmacionEnviada` desde el 09/12/2026). Si no, `404` con `code: "SIN_CONVERSACION"` o `409` con `code: "SUPRIMIDO"`, en el formato de error de siempre del bot. |
 
 Con el productor v2 encendido (`WHATSAPP_PRODUCTOR_V2`, apagado por defecto), EX llama además a
 `POST /v1/ex/resultados`: ver el [contrato v2](CONTRATO-CONTEXTO-Y-RESULTADOS-POR-WHATSAPP-V2.md),
@@ -105,9 +107,14 @@ C-4 a C-7. Con `INVITACIONES_WHATSAPP_MODO=real` (`V97`), también `POST /v1/ex/
    "aceptadoEn": "2026-10-13T15:04:05Z"}}
 ```
 
-Cuando el candidato enciende WhatsApp con un número sin comprobar (una por cada proceso vivo; sin
-procesos vivos, una sola con una referencia que no lleva postulación detrás) o, antes de la `V92`,
-cuando pulsaba el botón de un proceso. `caducaEn` es **24 horas** después. `consentimiento` es el
+Desde el 09/12/2026 (`V100`), lo que hace el portal solo la provoca cuando el bot no pudo vincular
+la postulación nueva de quien tiene WhatsApp encendido: su vínculo se queda `PENDIENTE` y el sondeo
+de siempre anuncia el número (la ruta por proceso `/postulaciones/{uuid}/whatsapp`, que el portal
+ya no usa, también anuncia). Del 24/11 al 09/12/2026 también cuando el candidato encendía WhatsApp
+con un número sin comprobar (una por cada proceso vivo; sin procesos vivos, una sola con una
+referencia que no lleva postulación detrás) y, antes de la `V92`, cuando pulsaba el botón de un
+proceso. `caducaEn` es
+**24 horas** después. `consentimiento` es el
 que acaba de aceptar: tipo `WHATSAPP` —también el `WHATSAPP_CUENTA` de la `V92`, que para el bot es
 el mismo permiso—, su versión, el texto exacto que vio y la fecha. Si el bot no
 responde, EX lo reintenta (30 s, 2 min, 8 min, 32 min) mientras no caduque.
@@ -171,8 +178,8 @@ responde, EX lo reintenta (30 s, 2 min, 8 min, 32 min) mientras no caduque.
 - `nombre` es el nombre de pila; `vacante`, el título cortado a 60 caracteres; `texto`, el
   mensaje completo para la ventana de 24 h. Fuera de ella el bot usa la plantilla aprobada con
   `{{1}} = nombre` y `{{2}} = vacante`.
-- EX solo manda avisos a vínculos **activos** (el candidato ya escribió). Reintenta hasta 5
-  veces con espera creciente.
+- EX solo manda avisos a vínculos **activos** (el bot ya lo vinculó: con un clic desde el portal
+  o porque escribió). Reintenta hasta 5 veces con espera creciente.
 
 ### `POST /v1/ex/revocaciones` — ese vínculo se acabó
 
@@ -182,7 +189,8 @@ responde, EX lo reintenta (30 s, 2 min, 8 min, 32 min) mientras no caduque.
 
 `motivo`: `DEJAR_DE_RECIBIR` (desde el portal), `CAMBIO_CELULAR`, `PROCESO_TERMINADO` o
 `BORRADO_DATOS`. Anula también el anuncio, si lo había. Tras una baja EX no revoca: fue el bot
-quien se lo contó.
+quien se lo contó. Tampoco revoca los anuncios que la `V100` cerró como `CADUCO_SIN_MENSAJE`
+(no es un motivo de este contrato): en el bot caducan solos.
 
 Apagar WhatsApp en los ajustes de avisos (`V92`) es un `DEJAR_DE_RECIBIR` por cada vínculo vivo de la
 persona: el número no queda dado de baja y volver a encenderlo es con un clic.
@@ -196,25 +204,43 @@ persona: el número no queda dado de baja y volver a encenderlo es con un clic.
    "version": "1.0", "aceptadoEn": "2026-11-24T15:04:05Z"}}
 ```
 
-Solo con números que esa cuenta ya comprobó escribiendo al bot. La spec 034 del CRM es su pareja.
+Las specs 034 y 045 del CRM son su pareja. Hasta el 09/12/2026 solo se usaba con números que esa
+cuenta ya había comprobado escribiendo al bot; desde entonces, con cualquier número: el bot de la
+spec 045 escribe primero a un número que no conoce, y **el primer mensaje a un número nuevo es
+siempre la confirmación** `avisos_activados`.
 
-- `ACTIVACION`: encendió WhatsApp en el portal. Van sus postulaciones vivas sin vínculo activo (las
-  que esperaban su mensaje, con su misma referencia). El bot levanta su BAJA si la tenía y le manda
-  la plantilla `avisos_activados`. Con el `200`, EX saca el número de `whatsapp_baja`, deja
+- `ACTIVACION`: encendió WhatsApp en el portal. Van sus postulaciones vivas sin vínculo activo
+  (si alguna tenía un vínculo `PENDIENTE`, con su misma referencia). El bot levanta su BAJA si la
+  tenía y le manda `avisos_activados` (plantilla, o texto con la ventana de 24 h abierta), **como
+  mucho una cada 24 h por número**. Con el `200`, EX saca el número de `whatsapp_baja`, deja
   `ACTIVO` cada postulación devuelta y enciende el interruptor. **La llamada va dentro de la
   transacción**: si el bot falla o no contesta, no cambia nada y el portal recibe `503
-  NO_SE_PUDO_ACTIVAR`. Sin postulaciones que vincular no se llama (el bot pide de 1 a 100): el
-  interruptor queda encendido y, si el número tenía la BAJA, la levanta la vinculación de su
-  próxima postulación, que va entonces como `ACTIVACION`.
+  NO_SE_PUDO_ACTIVAR`. Sin postulaciones que vincular no se llama (el bot pide de 1 a 100) y no se
+  le manda nada: el interruptor queda encendido y su próxima postulación se vincula sola; si el
+  número tenía la BAJA, la levanta esa vinculación, que va entonces como `ACTIVACION`, y si el bot
+  nunca habló con ese número, lo primero que le llega es la confirmación.
+- **`confirmacionEnviada`** (desde el 09/12/2026, spec 045 del CRM): `true` solo si en esa misma
+  llamada el bot encoló `avisos_activados`. Repetir la activación dentro de las 24 h, o un número
+  al que ya se le confirmó, da `false`. EX solo cree un `true` de JSON: ausente (un bot anterior),
+  nulo o de otro tipo cuenta como `false`. EX se lo pasa tal cual al portal, que solo entonces dice
+  «Te mandamos un WhatsApp para confirmarlo».
 - `NUEVA_POSTULACION`: postuló con el interruptor encendido. Después del commit de la postulación,
   con su vínculo ya guardado como `PENDIENTE`; con el `200` pasa a `ACTIVO`. Si el bot falla, se
   queda `PENDIENTE` y el sondeo de siempre anuncia el número: la postulación no se frena.
-- `404 SIN_CONVERSACION` (en `code`): el bot no conoce el número. EX cae al camino con mensaje:
-  anuncia el número para cada proceso vivo y devuelve el enlace al chat.
+- `404 SIN_CONVERSACION` (en `code`): el bot no conoce el número; solo lo contesta un bot
+  anterior a la spec 045. **Desde el 09/12/2026 es un fallo como cualquier otro**: con
+  `ACTIVACION`, `503 NO_SE_PUDO_ACTIVAR` sin cambiar nada; con `NUEVA_POSTULACION`, el vínculo se
+  queda `PENDIENTE` para el sondeo. Ya no hay camino con mensaje ni enlace al chat. Hasta entonces
+  EX anunciaba el número para cada proceso vivo y devolvía el enlace `wa.me`.
 - `409 SUPRIMIDO` (en `code`): solo con `NUEVA_POSTULACION` y el número dado de baja en el bot. El
   vínculo se queda `PENDIENTE`.
 - Una referencia que el bot no devuelve (la tenía cerrada por `PROCESO_TERMINADO` o
   `BORRADO_DATOS`) no se vincula.
+- ⚠️ **Limitación conocida (09/12/2026)**: nadie comprueba que el número tenga WhatsApp ni que sea
+  de esa persona. Si no tiene WhatsApp, Meta no entrega la confirmación y la cuenta queda
+  encendida sin recibir nada; si es de otra persona, le llega a ella, que puede responder BAJA. El
+  portal enseña el número entero con el interruptor encendido para que se note uno mal escrito.
+  Detectar el «no entregado» desde los estados de entrega de Meta queda para después.
 
 ## El bot llama a EX (`/api/v1/integraciones/whatsapp/…`)
 
@@ -307,10 +333,15 @@ solo lo usa en el registro.
   apunta lo que acepta (esperas con su consentimiento, avisos, revocaciones, desde la `V76` los
   eventos v2 de `/v1/ex/resultados` y desde la `V92` las vinculaciones) en
   `GET /api/v1/integraciones/whatsapp/falso/registro?telefono=…`, firmado como el resto. En
-  producción esa ruta no existe. Por defecto conoce todos los números; para el QA, tres mandos
-  firmados: `POST …/falso/caido {caido}` (contesta como caído), `POST …/falso/sin-conversacion
-  {telefono, sinConversacion}` (`404 SIN_CONVERSACION`) y `POST …/falso/suprimido {telefono,
-  suprimido}` (`409 SUPRIMIDO` en una `NUEVA_POSTULACION`). Contesta como un bot en la versión 2; las pruebas pueden ponerlo
+  producción esa ruta no existe. Por defecto conoce todos los números y, como el bot de la spec
+  045, sus vinculaciones traen `confirmacionEnviada`: con `ACTIVACION`, `true` si no confirmó a ese
+  número en las últimas 24 h; con `NUEVA_POSTULACION`, solo a un número que nunca tuvo su
+  confirmación. Para el QA, cuatro mandos firmados: `POST …/falso/caido {caido}`
+  (contesta como caído), `POST …/falso/sin-conversacion {telefono, sinConversacion}` (`404
+  SIN_CONVERSACION`: activar falla), `POST …/falso/suprimido {telefono, suprimido}` (`409
+  SUPRIMIDO` en una `NUEVA_POSTULACION`) y, desde el 09/12/2026, `POST …/falso/confirmacion-vieja
+  {telefono}` (la última confirmación a ese número pasa a tener más de 24 h: la próxima
+  `ACTIVACION` vuelve a confirmar). Contesta como un bot en la versión 2; las pruebas pueden ponerlo
   en la 1, y entonces los eventos reciben `404 ruta_no_disponible`.
 
 ## Configuración de EX

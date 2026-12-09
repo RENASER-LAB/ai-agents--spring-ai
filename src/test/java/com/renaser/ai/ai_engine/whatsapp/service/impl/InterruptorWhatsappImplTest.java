@@ -30,6 +30,7 @@ import com.renaser.ai.ai_engine.whatsapp.service.BetaWhatsapp;
 import com.renaser.ai.ai_engine.whatsapp.service.ClienteConversacion;
 import com.renaser.ai.ai_engine.whatsapp.service.ClienteConversacion.FalloDelBot;
 import com.renaser.ai.ai_engine.whatsapp.service.ClienteConversacion.Vinculacion;
+import com.renaser.ai.ai_engine.whatsapp.service.ClienteConversacion.VinculacionAceptada;
 import com.renaser.ai.ai_engine.whatsapp.service.EnvioAlBot;
 import com.renaser.ai.ai_engine.whatsapp.service.InterruptorWhatsapp.Activacion;
 import com.renaser.ai.ai_engine.whatsapp.service.PropiedadesWhatsapp;
@@ -63,13 +64,13 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * El interruptor de WhatsApp de la cuenta (V92, specs/Ready/notificaciones-del-candidato): sus
- * estados, encenderlo con un clic o con mensaje, apagarlo y la postulación nueva con él encendido.
+ * El interruptor de WhatsApp de la cuenta (V92, specs/Ready/notificaciones-del-candidato; desde el
+ * 09/12/2026, specs/Ready/whatsapp-con-un-interruptor.md): sus estados, encenderlo con un clic haya
+ * escrito o no al bot, apagarlo y la postulación nueva con él encendido.
  */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("El interruptor de WhatsApp de la cuenta")
@@ -78,6 +79,7 @@ class InterruptorWhatsappImplTest {
     private static final long RENASER = 1L;
     private static final long OTRA_EMPRESA = 2L;
     private static final String NUMERO = "+51987654321";
+    private static final String BOT = "51928439930";
 
     @Mock private PostulacionRepository postulaciones;
     @Mock private VacanteRepository vacantes;
@@ -163,71 +165,98 @@ class InterruptorWhatsappImplTest {
                 postulacion(73L, 7L, OTRA_EMPRESA, "PERFIL_CALIFICANDO")));
     }
 
-    /** Su número escribió alguna vez desde esta cuenta (un vínculo de antes, cerrado por la BAJA). */
+    /**
+     * Su número escribió alguna vez desde esta cuenta (un vínculo de antes, cerrado por la BAJA).
+     * Encender ya no lo mira: con él o sin él es un clic, y por eso el stub es indulgente.
+     */
     private void numeroComprobado() {
-        when(vinculos.findByPersonaId(33L)).thenReturn(List.of(VinculoWhatsapp.builder().id(9L)
+        lenient().when(vinculos.findByPersonaId(33L)).thenReturn(List.of(VinculoWhatsapp.builder().id(9L)
                 .personaId(33L).postulacionId(60L).telefono(NUMERO).estado(VinculoWhatsapp.SUPRIMIDO)
                 .motivoCierre(VinculoWhatsapp.POR_BAJA).vinculadoEn(Instant.now().minus(Duration.ofDays(30)))
                 .anunciadoEn(Instant.now().minus(Duration.ofDays(31))).build()));
     }
 
+    /**
+     * El bot vincula todo lo que recibe y confirma, como el de verdad con un número nuevo (spec 045
+     * del CRM).
+     */
+    private void elBotVinculaTodo() {
+        elBotVinculaTodo(true);
+    }
+
+    /** El bot vincula todo lo que recibe y dice si encoló la confirmación en esta llamada. */
+    private void elBotVinculaTodo(boolean confirma) {
+        when(cliente.vincular(any())).thenAnswer(i -> new VinculacionAceptada(((Vinculacion) i.getArgument(0))
+                .postulaciones().stream().map(ClienteConversacion.PostulacionAVincular::postulacionRef).toList(),
+                confirma));
+    }
+
     // ============ El estado ============
 
     @Test
-    @DisplayName("Los estados de la cuenta, en su orden, cada uno con el número que le toca")
+    @DisplayName("Los estados de la cuenta: sin número, activo con su número entero y el chat de dudas, y apagado")
     void losEstados() {
         Instant ahora = Instant.now();
-        assertThat(InterruptorWhatsappImpl.deLaCuenta(true, null, false, List.of(), null, ahora))
-                .isEqualTo(new WhatsappDeLaCuenta(true, "SIN_NUMERO", null, false, false, null, false));
+        assertThat(InterruptorWhatsappImpl.deLaCuenta(true, null, false, List.of(), null, BOT))
+                .isEqualTo(new WhatsappDeLaCuenta(true, "SIN_NUMERO", null, false, false, null, false, null));
 
         VinculoWhatsapp escribio = VinculoWhatsapp.builder().id(1L).telefono(NUMERO).estado("ACTIVO")
                 .vinculadoEn(ahora.minus(Duration.ofDays(3))).anunciadoEn(ahora.minus(Duration.ofDays(3))).build();
         WhatsappDeLaCuenta activo = InterruptorWhatsappImpl.deLaCuenta(true, NUMERO, true,
-                List.of(escribio), null, ahora);
+                List.of(escribio), null, BOT);
         assertThat(activo.estado()).isEqualTo("ACTIVO");
-        assertThat(activo.numero()).isEqualTo("+51 9•• ••• 321");
+        // «Te llegan al +51 987 654 321»: entero, para notar un número mal escrito.
+        assertThat(activo.numero()).isEqualTo("+51 987 654 321");
         assertThat(activo.comprobado()).isTrue();
+        assertThat(activo.chatDeDudas()).isEqualTo(
+                "https://wa.me/51928439930?text=Hola%2C%20tengo%20una%20duda%20sobre%20mi%20postulaci%C3%B3n");
 
-        VinculoWhatsapp esperando = VinculoWhatsapp.builder().id(2L).telefono(NUMERO).estado("PENDIENTE")
-                .anunciadoEn(ahora.minus(Duration.ofHours(1))).anuncioCaducaEn(ahora.plus(Duration.ofHours(23)))
-                .build();
-        WhatsappDeLaCuenta espera = InterruptorWhatsappImpl.deLaCuenta(true, NUMERO, false,
-                List.of(esperando), null, ahora);
-        assertThat(espera.estado()).isEqualTo("ESPERANDO");
-        assertThat(espera.numero()).isEqualTo("+51 987 654 321");
-        assertThat(espera.comprobado()).isFalse();
+        // Encendido sin ningún vínculo (sin procesos vivos al encender): activo igual, con su chat.
+        WhatsappDeLaCuenta sinVinculos = InterruptorWhatsappImpl.deLaCuenta(true, NUMERO, true, List.of(), null, BOT);
+        assertThat(sinVinculos.estado()).isEqualTo("ACTIVO");
+        assertThat(sinVinculos.chatDeDudas()).isNotNull();
 
-        // AC-04 · pasaron las 24 horas sin mensaje.
-        VinculoWhatsapp caducado = VinculoWhatsapp.builder().id(3L).telefono(NUMERO).estado("PENDIENTE")
-                .anunciadoEn(ahora.minus(Duration.ofHours(25))).anuncioCaducaEn(ahora.minus(Duration.ofHours(1)))
-                .build();
-        assertThat(InterruptorWhatsappImpl.deLaCuenta(true, NUMERO, false, List.of(caducado), null, ahora)
-                .estado()).isEqualTo("NO_LLEGO");
-
-        // Lo apagó desde el portal: el último está cerrado, y el número sigue comprobado. Un
-        // anuncio anterior que caducó ya no cuenta: manda el último.
-        VinculoWhatsapp antiguo = VinculoWhatsapp.builder().id(5L).telefono(NUMERO).estado("PENDIENTE")
-                .anunciadoEn(ahora.minus(Duration.ofDays(5))).anuncioCaducaEn(ahora.minus(Duration.ofDays(4)))
-                .build();
+        // Lo apagó desde el portal: el número sigue comprobado, y sin chat de dudas.
         VinculoWhatsapp dejado = VinculoWhatsapp.builder().id(4L).telefono(NUMERO).estado("REVOCADO")
                 .motivoCierre("DEJAR_DE_RECIBIR").vinculadoEn(ahora.minus(Duration.ofDays(2)))
                 .anunciadoEn(ahora.minus(Duration.ofDays(2))).build();
         WhatsappDeLaCuenta apagado = InterruptorWhatsappImpl.deLaCuenta(true, NUMERO, false,
-                List.of(antiguo, dejado), null, ahora);
+                List.of(dejado), null, BOT);
         assertThat(apagado.estado()).isEqualTo("APAGADO");
+        assertThat(apagado.numero()).isEqualTo("+51 987 654 321");
         assertThat(apagado.comprobado()).isTrue();
         assertThat(apagado.porBaja()).isFalse();
+        assertThat(apagado.chatDeDudas()).isNull();
     }
 
     @Test
-    @DisplayName("Por BAJA dice cuándo (día de Lima); con un número nuevo sin comprobar, que cambió")
+    @DisplayName("AC-13 · un vínculo PENDIENTE, vigente o caducado, ya no espera nada: APAGADO, sin «Envía el mensaje» ni «No nos llegó»")
+    void unPendienteSeVeApagado() {
+        Instant ahora = Instant.now();
+        VinculoWhatsapp vigente = VinculoWhatsapp.builder().id(2L).telefono(NUMERO).estado("PENDIENTE")
+                .anunciadoEn(ahora.minus(Duration.ofHours(1))).anuncioCaducaEn(ahora.plus(Duration.ofHours(23)))
+                .build();
+        VinculoWhatsapp caducado = VinculoWhatsapp.builder().id(3L).telefono(NUMERO).estado("PENDIENTE")
+                .anunciadoEn(ahora.minus(Duration.ofHours(25))).anuncioCaducaEn(ahora.minus(Duration.ofHours(1)))
+                .build();
+
+        for (List<VinculoWhatsapp> suyos : List.of(List.of(vigente), List.of(caducado), List.of(vigente, caducado))) {
+            WhatsappDeLaCuenta estado = InterruptorWhatsappImpl.deLaCuenta(true, NUMERO, false, suyos, null, BOT);
+            assertThat(estado.estado()).isEqualTo("APAGADO");
+            assertThat(estado.comprobado()).isFalse();
+            assertThat(estado.chatDeDudas()).isNull();
+        }
+    }
+
+    @Test
+    @DisplayName("Por BAJA dice cuándo (día de Lima); con un número nuevo que nunca se vinculó, que cambió")
     void bajaYCambioDeNumero() {
         Instant ahora = Instant.now();
         Instant dada = ahora.minus(Duration.ofDays(12));
         VinculoWhatsapp suprimido = VinculoWhatsapp.builder().id(1L).telefono(NUMERO).estado("SUPRIMIDO")
                 .motivoCierre("BAJA").vinculadoEn(dada.minus(Duration.ofDays(1))).anunciadoEn(dada).build();
         WhatsappDeLaCuenta porBaja = InterruptorWhatsappImpl.deLaCuenta(true, NUMERO, false, List.of(suprimido),
-                BajaWhatsapp.builder().telefono(NUMERO).dadaEn(dada).build(), ahora);
+                BajaWhatsapp.builder().telefono(NUMERO).dadaEn(dada).build(), BOT);
         assertThat(porBaja.estado()).isEqualTo("APAGADO");
         assertThat(porBaja.porBaja()).isTrue();
         assertThat(porBaja.bajaEn()).isEqualTo(LocalDate.ofInstant(dada, java.time.ZoneId.of("America/Lima")));
@@ -238,7 +267,7 @@ class InterruptorWhatsappImplTest {
                 .motivoCierre("CAMBIO_CELULAR").vinculadoEn(ahora.minus(Duration.ofDays(5)))
                 .anunciadoEn(ahora.minus(Duration.ofDays(5))).build();
         WhatsappDeLaCuenta cambio = InterruptorWhatsappImpl.deLaCuenta(true, NUMERO, false, List.of(delAnterior),
-                null, ahora);
+                null, BOT);
         assertThat(cambio.estado()).isEqualTo("APAGADO");
         assertThat(cambio.cambioDeNumero()).isTrue();
         assertThat(cambio.comprobado()).isFalse();
@@ -257,28 +286,23 @@ class InterruptorWhatsappImplTest {
         assertThat(estado.ultimaPostulacion()).isNotNull();
     }
 
-    // ============ Encender con un clic ============
+    // ============ Encender: siempre un clic ============
 
     @Test
-    @DisplayName("AC-05 · tras la BAJA, con el número comprobado: ACTIVACION, sale de la baja y sus procesos vivos quedan ACTIVO sin abrir el chat")
-    void conUnClicTrasLaBaja() {
+    @DisplayName("AC-01 · un número que nunca escribió al bot, con procesos vivos: ACTIVACION, sus procesos quedan ACTIVO y se confirma")
+    void unNumeroNuevoConUnClic() {
         susProcesos();
-        numeroComprobado();
-        when(cliente.vincular(any())).thenAnswer(i -> ((Vinculacion) i.getArgument(0)).postulaciones().stream()
-                .map(ClienteConversacion.PostulacionAVincular::postulacionRef).toList());
-        when(bajas.existsById(NUMERO)).thenReturn(true);
+        elBotVinculaTodo();
 
         Activacion hecho = interruptor.activar(lucia(), "10.0.0.1", "Firefox");
 
-        assertThat(hecho.resultado()).isEqualTo(DtosNotificaciones.ACTIVADO);
-        assertThat(hecho.enlace()).isNull();
-        assertThat(hecho.confirmacionEnviada()).isTrue();
+        assertThat(hecho).isEqualTo(new Activacion(DtosNotificaciones.ACTIVADO, true));
         ArgumentCaptor<Vinculacion> pedido = ArgumentCaptor.forClass(Vinculacion.class);
         verify(cliente).vincular(pedido.capture());
         assertThat(pedido.getValue().motivo()).isEqualTo("ACTIVACION");
         assertThat(pedido.getValue().telefono()).isEqualTo(NUMERO);
         assertThat(pedido.getValue().nombre()).isEqualTo("Lucía");
-        // Solo los vivos de RENASER: ni el terminado ni el de otra empresa.
+        // AC-19 · solo los vivos de RENASER: ni el terminado ni el de otra empresa.
         assertThat(pedido.getValue().postulaciones()).hasSize(2)
                 .extracting(ClienteConversacion.PostulacionAVincular::vacante)
                 .containsExactly("Analista de Datos", "Analista de Planeamiento");
@@ -288,17 +312,19 @@ class InterruptorWhatsappImplTest {
         assertThat(pedido.getValue().comoCuerpo()).containsOnlyKeys("telefono", "nombre", "motivo",
                 "postulaciones", "consentimiento");
 
-        verify(bajas).deleteById(NUMERO);
         assertThat(guardados).hasSize(2).allSatisfy(v -> {
             assertThat(v.getEstado()).isEqualTo(VinculoWhatsapp.ACTIVO);
             assertThat(v.getVinculadoEn()).isNotNull();
             assertThat(v.getConsentimientoId()).isEqualTo(500L);
             assertThat(v.getTelefono()).isEqualTo(NUMERO);
+            assertThat(v.getAnuncioProximoIntentoEn()).isNull();
         });
         assertThat(guardados).extracting(VinculoWhatsapp::getPostulacionId).containsExactlyInAnyOrder(70L, 71L);
         verify(preferencias).whatsapp(33L, true);
         verify(preferencias).bloquear(33L);
+        // Ningún anuncio de número ni chat que abrir: ya no hay camino por mensaje.
         verify(envio, never()).anunciarAhora(anyLong());
+        verify(bajas, never()).deleteById(anyString());
 
         // La firma: WHATSAPP_CUENTA, sin postulación, con la IP y el navegador.
         ArgumentCaptor<Consentimiento> firma = ArgumentCaptor.forClass(Consentimiento.class);
@@ -309,21 +335,119 @@ class InterruptorWhatsappImplTest {
     }
 
     @Test
-    @DisplayName("Doble clic: la firma de la cuenta se reutiliza, una por persona y versión")
+    @DisplayName("AC-02 y AC-05 · con el número comprobado y la BAJA puesta: lo mismo que AC-01, y sale de la baja")
+    void conUnClicTrasLaBaja() {
+        susProcesos();
+        numeroComprobado();
+        elBotVinculaTodo();
+        when(bajas.existsById(NUMERO)).thenReturn(true);
+
+        Activacion hecho = interruptor.activar(lucia(), "10.0.0.1", "Firefox");
+
+        assertThat(hecho).isEqualTo(new Activacion(DtosNotificaciones.ACTIVADO, true));
+        ArgumentCaptor<Vinculacion> pedido = ArgumentCaptor.forClass(Vinculacion.class);
+        verify(cliente).vincular(pedido.capture());
+        assertThat(pedido.getValue().motivo()).isEqualTo("ACTIVACION");
+        verify(bajas).deleteById(NUMERO);
+        assertThat(guardados).hasSize(2).allSatisfy(v -> assertThat(v.getEstado()).isEqualTo(VinculoWhatsapp.ACTIVO));
+        verify(preferencias).whatsapp(33L, true);
+        verify(envio, never()).anunciarAhora(anyLong());
+    }
+
+    @Test
+    @DisplayName("AC-07 · confirmado hace menos de 24 h, apaga y vuelve a encender: ACTIVO, y sin confirmación porque el bot no la mandó")
+    void sinOtraConfirmacionEn24Horas() {
+        susProcesos();
+        elBotVinculaTodo(false);
+
+        Activacion hecho = interruptor.activar(lucia(), "10.0.0.1", "Firefox");
+
+        // Lo dice el bot, no EX: vinculó los dos procesos y no encoló otra avisos_activados.
+        assertThat(hecho).isEqualTo(new Activacion(DtosNotificaciones.ACTIVADO, false));
+        assertThat(guardados).hasSize(2).allSatisfy(v -> assertThat(v.getEstado()).isEqualTo(VinculoWhatsapp.ACTIVO));
+        verify(preferencias).whatsapp(33L, true);
+    }
+
+    @Test
+    @DisplayName("AC-06 · doble clic: la firma de la cuenta se reutiliza, una por persona y versión")
     void unaFirmaPorPersona() {
         susProcesos();
-        when(vinculos.findByPersonaId(33L)).thenReturn(List.of());
+        elBotVinculaTodo();
         when(consentimientos.findFirstByPersonaIdAndPostulacionIdIsNullAndTextoConsentimientoId(33L, 410L))
                 .thenReturn(Optional.of(Consentimiento.builder().id(499L).personaId(33L).build()));
 
         interruptor.activar(lucia(), "10.0.0.1", "Firefox");
 
         verify(consentimientos, never()).save(any(Consentimiento.class));
-        assertThat(guardados).allSatisfy(v -> assertThat(v.getConsentimientoId()).isEqualTo(499L));
+        assertThat(guardados).hasSize(2).allSatisfy(v -> assertThat(v.getConsentimientoId()).isEqualTo(499L));
     }
 
     @Test
-    @DisplayName("AC-13 · si el bot falla, no sale de la baja, no se crean vínculos ni se enciende")
+    @DisplayName("AC-06 · el segundo clic encuentra todo ACTIVO: queda encendido sin llamar otra vez al bot ni confirmar")
+    void elSegundoClicNoHaceNada() {
+        susProcesos();
+        when(vinculos.vivoParaEscribir(70L)).thenReturn(Optional.of(VinculoWhatsapp.builder().id(80L)
+                .postulacionId(70L).telefono(NUMERO).estado("ACTIVO").vinculadoEn(Instant.now()).build()));
+        when(vinculos.vivoParaEscribir(71L)).thenReturn(Optional.of(VinculoWhatsapp.builder().id(81L)
+                .postulacionId(71L).telefono(NUMERO).estado("ACTIVO").vinculadoEn(Instant.now()).build()));
+
+        Activacion hecho = interruptor.activar(lucia(), "10.0.0.1", "Firefox");
+
+        assertThat(hecho.confirmacionEnviada()).isFalse();
+        verify(cliente, never()).vincular(any());
+        verify(preferencias).whatsapp(33L, true);
+    }
+
+    @Test
+    @DisplayName("AC-15 · un PENDIENTE de antes se reutiliza con su referencia y queda ACTIVO, sin otra fila")
+    void unPendienteDeAntesQuedaActivo() {
+        susProcesos();
+        elBotVinculaTodo();
+        VinculoWhatsapp caducado = VinculoWhatsapp.builder().id(40L).postulacionId(70L).personaId(33L)
+                .referencia("pw_viejo").telefono(NUMERO).estado("PENDIENTE")
+                .anunciadoEn(Instant.now().minus(Duration.ofHours(30)))
+                .anuncioCaducaEn(Instant.now().minus(Duration.ofHours(6)))
+                .anuncioProximoIntentoEn(Instant.now().minus(Duration.ofHours(7))).build();
+        when(vinculos.vivoParaEscribir(70L)).thenReturn(Optional.of(caducado));
+
+        interruptor.activar(lucia(), "10.0.0.1", "Firefox");
+
+        ArgumentCaptor<Vinculacion> pedido = ArgumentCaptor.forClass(Vinculacion.class);
+        verify(cliente).vincular(pedido.capture());
+        assertThat(pedido.getValue().postulaciones()).extracting(ClienteConversacion.PostulacionAVincular::postulacionRef)
+                .contains("pw_viejo");
+        assertThat(caducado.getEstado()).isEqualTo("ACTIVO");
+        assertThat(caducado.getAnuncioProximoIntentoEn()).isNull();
+        assertThat(guardados).hasSize(2).extracting(VinculoWhatsapp::getReferencia).contains("pw_viejo");
+    }
+
+    @Test
+    @DisplayName("AC-19 · lo que el bot tenía cerrado no se reabre: solo queda ACTIVO lo que devolvió")
+    void loCerradoEnElBotNoSeReabre() {
+        susProcesos();
+        when(cliente.vincular(any())).thenAnswer(i -> new VinculacionAceptada(List.of(
+                ((Vinculacion) i.getArgument(0)).postulaciones().get(0).postulacionRef()), true));
+
+        Activacion hecho = interruptor.activar(lucia(), "10.0.0.1", "Firefox");
+
+        assertThat(hecho.confirmacionEnviada()).isTrue();
+        assertThat(guardados).singleElement().satisfies(v -> assertThat(v.getPostulacionId()).isEqualTo(70L));
+    }
+
+    @Test
+    @DisplayName("Si el bot no vinculó ninguna, tampoco confirma: no dice que le mandó la confirmación")
+    void sinNadaVinculadoNoHayConfirmacion() {
+        susProcesos();
+        when(cliente.vincular(any())).thenReturn(new VinculacionAceptada(List.of(), false));
+
+        Activacion hecho = interruptor.activar(lucia(), "10.0.0.1", "Firefox");
+
+        assertThat(hecho.confirmacionEnviada()).isFalse();
+        assertThat(guardados).isEmpty();
+    }
+
+    @Test
+    @DisplayName("AC-16 · si el bot falla, no sale de la baja, no se crean vínculos ni se enciende")
     void siElBotFallaNoCambiaNada() {
         susProcesos();
         numeroComprobado();
@@ -340,93 +464,35 @@ class InterruptorWhatsappImplTest {
     }
 
     @Test
-    @DisplayName("Con un clic y el bot no conoce el número (404 SIN_CONVERSACION): cae al camino con mensaje")
-    void sinConversacionCaeAlMensaje() {
+    @DisplayName("AC-16 · el bot no conoce el número (404 SIN_CONVERSACION): es un fallo más, sin camino por mensaje")
+    void sinConversacionEsUnFallo() {
         susProcesos();
-        numeroComprobado();
         when(cliente.vincular(any())).thenThrow(new FalloDelBot("404 SIN_CONVERSACION", false, "SIN_CONVERSACION"));
 
-        Activacion hecho = interruptor.activar(lucia(), "10.0.0.1", "Firefox");
+        assertThatThrownBy(() -> interruptor.activar(lucia(), "10.0.0.1", "Firefox"))
+                .isInstanceOf(WhatsappNoActivadoException.class)
+                .hasMessage("No pudimos activarlo. Vuelve a intentarlo en un momento.");
 
-        assertThat(hecho.resultado()).isEqualTo(DtosNotificaciones.POR_MENSAJE);
-        assertThat(hecho.enlace()).startsWith("https://wa.me/51928439930?text=");
-        assertThat(guardados).hasSize(2).allSatisfy(v -> assertThat(v.getEstado()).isEqualTo("PENDIENTE"));
-        verify(envio, times(2)).anunciarAhora(anyLong());
+        assertThat(guardados).isEmpty();
+        verify(vinculos, never()).saveAndFlush(any());
+        verify(envio, never()).anunciarAhora(anyLong());
         verify(bajas, never()).deleteById(anyString());
         verify(preferencias, never()).whatsapp(anyLong(), eq(true));
     }
 
     @Test
-    @DisplayName("Con el número comprobado y sin procesos vivos: queda encendido para los que vengan, sin llamar al bot")
-    void conUnClicSinProcesos() {
+    @DisplayName("AC-10 · sin procesos vivos, comprobado o no: queda encendido sin llamar al bot ni mandar nada")
+    void sinProcesosVivos() {
         when(postulaciones.findByUsuarioIdOrderByCreadoEnDesc(60L)).thenReturn(List.of(
                 postulacion(72L, 5L, RENASER, "NO_CONTINUA")));
-        numeroComprobado();
 
         Activacion hecho = interruptor.activar(lucia(), "10.0.0.1", "Firefox");
 
-        assertThat(hecho.resultado()).isEqualTo(DtosNotificaciones.ACTIVADO);
-        assertThat(hecho.confirmacionEnviada()).isFalse();
+        assertThat(hecho).isEqualTo(new Activacion(DtosNotificaciones.ACTIVADO, false));
         verify(cliente, never()).vincular(any());
+        verify(vinculos, never()).saveAndFlush(any());
+        verify(envio, never()).anunciarAhora(anyLong());
         verify(preferencias).whatsapp(33L, true);
-    }
-
-    // ============ Encender con mensaje ============
-
-    @Test
-    @DisplayName("AC-02 · sin comprobar: firma WHATSAPP_CUENTA y un vínculo PENDIENTE de 24 h por cada proceso vivo, y el enlace al chat")
-    void sinComprobarAnunciaCadaProceso() {
-        susProcesos();
-        when(vinculos.findByPersonaId(33L)).thenReturn(List.of());
-
-        Activacion hecho = interruptor.activar(lucia(), "10.0.0.1", "Firefox");
-
-        assertThat(hecho.resultado()).isEqualTo(DtosNotificaciones.POR_MENSAJE);
-        assertThat(hecho.enlace()).startsWith("https://wa.me/");
-        assertThat(guardados).hasSize(2).allSatisfy(v -> {
-            assertThat(v.getEstado()).isEqualTo("PENDIENTE");
-            assertThat(v.getConsentimientoId()).isEqualTo(500L);
-            assertThat(v.getAnuncioCaducaEn()).isAfter(Instant.now().plus(Duration.ofHours(23)));
-            assertThat(v.getReferencia()).startsWith("pw_");
-        });
-        assertThat(guardados).extracting(VinculoWhatsapp::getPostulacionId).containsExactly(70L, 71L);
-        verify(cliente, never()).vincular(any());
-        verify(envio, times(2)).anunciarAhora(anyLong());
-        verify(preferencias, never()).whatsapp(anyLong(), eq(true));
-    }
-
-    @Test
-    @DisplayName("Reintentar renueva el anuncio de la misma fila, no crea otra")
-    void reintentarRenueva() {
-        susProcesos();
-        when(vinculos.findByPersonaId(33L)).thenReturn(List.of());
-        VinculoWhatsapp caducado = VinculoWhatsapp.builder().id(40L).postulacionId(70L).personaId(33L)
-                .referencia("pw_viejo").telefono(NUMERO).estado("PENDIENTE")
-                .anunciadoEn(Instant.now().minus(Duration.ofHours(30)))
-                .anuncioCaducaEn(Instant.now().minus(Duration.ofHours(6))).build();
-        when(vinculos.vivoParaEscribir(70L)).thenReturn(Optional.of(caducado));
-
-        interruptor.activar(lucia(), "10.0.0.1", "Firefox");
-
-        assertThat(caducado.getAnuncioCaducaEn()).isAfter(Instant.now());
-        assertThat(guardados).extracting(VinculoWhatsapp::getReferencia).contains("pw_viejo");
-        assertThat(guardados).hasSize(2);
-    }
-
-    @Test
-    @DisplayName("Sin procesos vivos y sin comprobar: se anuncia el número solo, sin postulación")
-    void sinProcesosAnunciaElNumeroSolo() {
-        when(postulaciones.findByUsuarioIdOrderByCreadoEnDesc(60L)).thenReturn(List.of());
-        when(vinculos.findByPersonaId(33L)).thenReturn(List.of());
-
-        Activacion hecho = interruptor.activar(lucia(), "10.0.0.1", "Firefox");
-
-        assertThat(hecho.resultado()).isEqualTo(DtosNotificaciones.POR_MENSAJE);
-        assertThat(guardados).singleElement().satisfies(v -> {
-            assertThat(v.getPostulacionId()).isNull();
-            assertThat(v.getEstado()).isEqualTo("PENDIENTE");
-        });
-        verify(envio).anunciarAhora(anyLong());
     }
 
     @Test
@@ -453,7 +519,7 @@ class InterruptorWhatsappImplTest {
     // ============ Apagar ============
 
     @Test
-    @DisplayName("AC-07 · apagarlo cierra todos sus vínculos con DEJAR_DE_RECIBIR, omite sus avisos y se lo cuenta al bot")
+    @DisplayName("AC-08 · apagarlo cierra todos sus vínculos con DEJAR_DE_RECIBIR, omite sus avisos y se lo cuenta al bot")
     void apagar() {
         VinculoWhatsapp activo = VinculoWhatsapp.builder().id(80L).postulacionId(70L).telefono(NUMERO)
                 .estado("ACTIVO").vinculadoEn(Instant.now()).build();
@@ -487,11 +553,10 @@ class InterruptorWhatsappImplTest {
     }
 
     @Test
-    @DisplayName("AC-06 · con WhatsApp activo, la postulación nueva queda vinculada sola, con NUEVA_POSTULACION")
+    @DisplayName("AC-04 · con WhatsApp activo, la postulación nueva queda vinculada sola, con NUEVA_POSTULACION")
     void laPostulacionNuevaSeVincula() {
         encendidoYConFirma();
-        when(cliente.vincular(any())).thenAnswer(i -> ((Vinculacion) i.getArgument(0)).postulaciones().stream()
-                .map(ClienteConversacion.PostulacionAVincular::postulacionRef).toList());
+        elBotVinculaTodo(false);
         when(vinculos.paraEscribir(anyLong())).thenAnswer(i -> guardados.stream()
                 .filter(v -> v.getId().equals(i.getArgument(0))).findFirst());
 
@@ -528,8 +593,7 @@ class InterruptorWhatsappImplTest {
     void laNuevaConLaBajaEsLaActivacion() {
         encendidoYConFirma();
         when(bajas.existsById(NUMERO)).thenReturn(true);
-        when(cliente.vincular(any())).thenAnswer(i -> ((Vinculacion) i.getArgument(0)).postulaciones().stream()
-                .map(ClienteConversacion.PostulacionAVincular::postulacionRef).toList());
+        elBotVinculaTodo(true);
         when(vinculos.paraEscribir(anyLong())).thenAnswer(i -> guardados.stream()
                 .filter(v -> v.getId().equals(i.getArgument(0))).findFirst());
 
@@ -562,7 +626,7 @@ class InterruptorWhatsappImplTest {
                         .aceptadoEn(Instant.now().minus(Duration.ofDays(40))).build()));
         when(textos.findById(400L)).thenReturn(Optional.of(TextoConsentimiento.builder().id(400L)
                 .tipo("WHATSAPP").version("1.0").texto("Al escribirnos aceptas…").build()));
-        when(cliente.vincular(any())).thenReturn(List.of());
+        when(cliente.vincular(any())).thenReturn(new VinculacionAceptada(List.of(), false));
 
         interruptor.alPostular(33L, LA_NUEVA);
 

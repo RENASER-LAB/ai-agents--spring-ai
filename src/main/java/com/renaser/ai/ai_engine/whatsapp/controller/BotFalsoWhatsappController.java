@@ -28,9 +28,15 @@ import java.util.List;
  * la V92 las vinculaciones sin mensaje.
  *
  * <p>Y tres mandos para el QA de «Notificaciones» (V92): que el bot conteste como caído —el error
- * del CRM al activar WhatsApp—, que no conozca un número —el {@code 404 SIN_CONVERSACION} que hace
- * caer al camino con mensaje— y que tenga un número dado de baja —el {@code 409 SUPRIMIDO} de
- * una postulación nueva—. Como el bot de verdad, el código del error viaja en {@code code}.
+ * del CRM al activar WhatsApp—, que no conozca un número —el {@code 404 SIN_CONVERSACION} de un
+ * bot que todavía no escribe primero, que desde el 09/12/2026 es un fallo de activación como los
+ * demás— y que tenga un número dado de baja —el {@code 409 SUPRIMIDO} de una postulación nueva—.
+ * Sin tocar nada contesta con éxito a cualquier número. Como el bot de verdad, el código del error
+ * viaja en {@code code}.
+ *
+ * <p>Y como el bot de verdad, sus vinculaciones dicen si mandaron {@code avisos_activados}
+ * ({@code confirmacionEnviada}), como mucho una cada 24 h por número. Un cuarto mando la da por
+ * vieja, como si hubieran pasado las 24 h (09/12/2026).
  */
 @RestController
 @RequestMapping("/api/v1/integraciones/whatsapp/falso")
@@ -46,6 +52,9 @@ public class BotFalsoWhatsappController {
 
     /** {@code {"telefono": "+51…", "suprimido": true}}: el bot tiene ese número dado de baja. */
     public record Suprimido(String telefono, boolean suprimido) {}
+
+    /** {@code {"telefono": "+51…"}}: la última confirmación a ese número es de hace más de 24 h. */
+    public record ConfirmacionVieja(String telefono) {}
 
     private final ClienteConversacion cliente;
 
@@ -77,7 +86,7 @@ public class BotFalsoWhatsappController {
     @PostMapping("/sin-conversacion")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(summary = "Solo en modo falso: que el bot no conozca ese número (404 con code SIN_CONVERSACION "
-            + "en sus vinculaciones) o que vuelva a conocerlo")
+            + "en sus vinculaciones: activar falla) o que vuelva a conocerlo")
     public void sinConversacion(@RequestBody SinConversacion peticion) {
         if (cliente instanceof ClienteConversacionFalso falso) {
             Celular.delBot(peticion.telefono())
@@ -93,6 +102,16 @@ public class BotFalsoWhatsappController {
         if (cliente instanceof ClienteConversacionFalso falso) {
             Celular.delBot(peticion.telefono())
                     .ifPresent(numero -> falso.suprimido(numero, peticion.suprimido()));
+        }
+    }
+
+    @PostMapping("/confirmacion-vieja")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Solo en modo falso: que la última avisos_activados a ese número sea de hace más de "
+            + "24 h (la próxima ACTIVACION vuelve a confirmar, con confirmacionEnviada en true)")
+    public void confirmacionVieja(@RequestBody ConfirmacionVieja peticion) {
+        if (cliente instanceof ClienteConversacionFalso falso) {
+            Celular.delBot(peticion.telefono()).ifPresent(falso::confirmacionVieja);
         }
     }
 }

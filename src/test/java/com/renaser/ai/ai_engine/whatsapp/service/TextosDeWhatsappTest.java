@@ -32,6 +32,18 @@ class TextosDeWhatsappTest {
     }
 
     @Test
+    @DisplayName("AC-20 · «¿Tienes dudas?» abre el chat del bot con «Hola, tengo una duda sobre mi postulación»")
+    void elChatDeDudas() {
+        URI uri = URI.create(TextosDeWhatsapp.chatDeDudas("51928439930"));
+
+        assertThat(uri.getHost()).isEqualTo("wa.me");
+        assertThat(uri.getPath()).isEqualTo("/51928439930");
+        assertThat(uri.getRawQuery()).startsWith("text=").doesNotContain("+").doesNotContain(" ");
+        assertThat(URLDecoder.decode(uri.getRawQuery().substring(5), StandardCharsets.UTF_8))
+                .isEqualTo("Hola, tengo una duda sobre mi postulación");
+    }
+
+    @Test
     @DisplayName("El título de la vacante se corta a 60 caracteres")
     void elTituloSeCorta() {
         String largo = "Analista de planeamiento financiero y control de gestión para la región sur";

@@ -1,6 +1,7 @@
 package com.renaser.ai.ai_engine.portal.service.impl;
 
 import com.renaser.ai.ai_engine.notificacion.dto.DtosNotificaciones;
+import com.renaser.ai.ai_engine.notificacion.dto.DtosNotificaciones.ActivacionWhatsapp;
 import com.renaser.ai.ai_engine.notificacion.dto.DtosNotificaciones.CambiarNotificaciones;
 import com.renaser.ai.ai_engine.notificacion.dto.DtosNotificaciones.MensajeFlotante;
 import com.renaser.ai.ai_engine.notificacion.dto.DtosNotificaciones.Notificaciones;
@@ -62,7 +63,8 @@ class ServicioNotificacionesPortalImplTest {
     }
 
     private static WhatsappDeLaCuenta whatsapp(String estado, boolean porBaja, boolean cambio) {
-        return new WhatsappDeLaCuenta(true, estado, "+51 987 654 321", porBaja, porBaja, null, cambio);
+        return new WhatsappDeLaCuenta(true, estado, "+51 987 654 321", porBaja, porBaja, null, cambio,
+                "ACTIVO".equals(estado) ? "https://wa.me/51928439930?text=Hola" : null);
     }
 
     private static PreferenciaAviso vistas(int veces, Instant ultima) {
@@ -114,22 +116,35 @@ class ServicioNotificacionesPortalImplTest {
     }
 
     @Test
-    @DisplayName("No sale con WhatsApp activo o esperando, sin número, sin procesos vivos o sin beta")
+    @DisplayName("No sale con WhatsApp activo, sin número, sin procesos vivos o sin beta")
     void cuandoNoSale() {
         PreferenciaAviso nuevo = vistas(0, null);
         assertThat(ServicioNotificacionesPortalImpl.mensaje(whatsapp("ACTIVO", false, false), true,
                 HACE_UNA_HORA, nuevo).mostrar()).isFalse();
-        assertThat(ServicioNotificacionesPortalImpl.mensaje(whatsapp("ESPERANDO", false, false), true,
-                HACE_UNA_HORA, nuevo).mostrar()).isFalse();
         assertThat(ServicioNotificacionesPortalImpl.mensaje(new WhatsappDeLaCuenta(true, "SIN_NUMERO", null,
-                false, false, null, false), true, HACE_UNA_HORA, nuevo).mostrar()).isFalse();
+                false, false, null, false, null), true, HACE_UNA_HORA, nuevo).mostrar()).isFalse();
         assertThat(ServicioNotificacionesPortalImpl.mensaje(whatsapp("APAGADO", false, false), false,
                 HACE_UNA_HORA, nuevo).mostrar()).isFalse();
         assertThat(ServicioNotificacionesPortalImpl.mensaje(new WhatsappDeLaCuenta(false, "APAGADO",
-                "+51 987 654 321", false, false, null, false), true, HACE_UNA_HORA, nuevo).mostrar()).isFalse();
-        // No llegó su mensaje: sí se le vuelve a invitar.
-        assertThat(ServicioNotificacionesPortalImpl.mensaje(whatsapp("NO_LLEGO", false, false), true,
-                HACE_UNA_HORA, nuevo).mostrar()).isTrue();
+                "+51 987 654 321", false, false, null, false, null), true, HACE_UNA_HORA, nuevo).mostrar())
+                .isFalse();
+    }
+
+    @Test
+    @DisplayName("Encender devuelve ACTIVADO, si salió la confirmación y los ajustes ya encendidos, sin chat que abrir")
+    void activarWhatsapp() {
+        when(whatsapp.activar(lucia(), "10.0.0.1", "Firefox"))
+                .thenReturn(new InterruptorWhatsapp.Activacion(DtosNotificaciones.ACTIVADO, true));
+        when(preferencias.de(33L)).thenReturn(PreferenciaAviso.porDefecto(33L));
+        when(whatsapp.estado(33L, 60L)).thenReturn(new InterruptorWhatsapp.Estado(
+                whatsapp("ACTIVO", false, false), true, HACE_UNA_HORA));
+
+        ActivacionWhatsapp hecho = servicio.activarWhatsapp(lucia(), "10.0.0.1", "Firefox");
+
+        assertThat(hecho.resultado()).isEqualTo("ACTIVADO");
+        assertThat(hecho.confirmacionEnviada()).isTrue();
+        assertThat(hecho.notificaciones().whatsapp().estado()).isEqualTo("ACTIVO");
+        assertThat(hecho.notificaciones().whatsapp().chatDeDudas()).startsWith("https://wa.me/");
     }
 
     @Test

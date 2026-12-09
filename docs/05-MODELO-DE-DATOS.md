@@ -23,7 +23,7 @@ Sirve para tres cosas:
 - **Entender el sistema.** Un modelo de datos bien contado explica el negocio mejor que
   cualquier otro documento.
 
-**La base ya está construida.** Las migraciones `V1` a `V80`, de la `V84` a la `V86`, la `V89`, de la `V92` a la `V95`, la `V97` y la `V98` viven en
+**La base ya está construida.** Las migraciones `V1` a `V80`, de la `V84` a la `V86`, la `V89`, de la `V92` a la `V95` y de la `V97` a la `V100` viven en
 `src/main/resources/db/migration` —**135 tablas de este módulo**, 138 en la base contando la de
 Flyway y las dos del motor de agentes— y Flyway es el dueño del esquema. Cambiar algo de aquí
 ya cuesta una migración nueva, y **una migración aplicada no se edita nunca**: se escribe otra
@@ -379,6 +379,19 @@ La `V98` (04/12/2026) trae **la Decisión siempre al final**: el catálogo `etap
 una segunda etapa. La Decisión sigue siendo opcional, pero si una vacante la tiene va la última. No
 toca `vacante_etapa`: ningún recorrido guardado la tenía en medio. Ver «Vacantes», más abajo, y
 «Cada vacante con sus etapas» en [Estados de la postulación](03-ESTADOS-POSTULACION.md).
+
+La `V100` (09/12/2026) acompaña a **WhatsApp con un interruptor**: desde ella encender WhatsApp es
+siempre un clic y desaparece el camino en que el candidato tenía que escribir primero al bot.
+**No crea tablas ni columnas.** Suma el motivo `CADUCO_SIN_MENSAJE` al CHECK de
+`vinculo_whatsapp.motivo_cierre` y despide a quien se quedó esperando: a cada persona **sin ningún
+vínculo `ACTIVO`** le cierra sus vínculos `PENDIENTE` —caducados o no, con postulación o sin ella—
+como `REVOCADO` con ese motivo, y le apaga `preferencia_aviso.whatsapp_activo`. No se le activa de
+oficio ni se le manda nada, y la revocación no viaja al bot (`revocacion_enviada_en` queda puesta):
+su anuncio allí caduca solo. A quien tiene algún vínculo `ACTIVO` no lo toca: un `PENDIENTE` suyo es
+una postulación nueva que el bot aún no confirmó. Al 08/12/2026 había 123 personas con vínculos
+`PENDIENTE`; **antes de fusionar se cuenta en producción lo que tocará** (se esperan unas 130) con
+la consulta que trae la migración en su cabecera. Ver
+«Novedades por WhatsApp», más abajo.
 
 La `V54` (14/09/2026) **no añade ninguna tabla y cambia quién firma qué**. Hasta ella había dos
 tipos de texto —`PROCESO` y `FUTUROS_CONTACTOS`— y el de la cuenta usaba el primero, que habla de
@@ -1687,27 +1700,33 @@ cifra; que no viaje a nadie más lo hace el servicio.
 Desde la `V73` (13/10/2026); `resultado_whatsapp` y `evento_whatsapp`, desde la `V76` (19/10/2026),
 y `preferencia_aviso`, desde la `V92` (24/11/2026). El candidato enciende WhatsApp una vez para
 toda la cuenta en los ajustes de avisos del portal (hasta la `V92`, «Escribir por WhatsApp» en cada
-proceso): si esa cuenta ya escribió alguna vez desde su número, queda activo con un clic; si no,
-**escribe él primero** al bot de RENASER desde ese número. Desde entonces el bot le cuenta cómo va
-y le avisa cuando le toca algo. El bot vive en el CRM; EX guarda el número, el vínculo y la
+proceso). **Desde la `V100` (09/12/2026) queda activo siempre con un clic**, haya escrito o no
+alguna vez desde su número: el bot de RENASER le escribe primero con la confirmación. Hasta
+entonces, con un número sin comprobar **escribía él primero** al bot desde ese número. Desde que
+queda activo, el bot le cuenta cómo va y le avisa cuando le toca algo. El bot vive en el CRM; EX guarda el número, el vínculo y la
 cola de lo que le debe al bot. Lo que se dicen los dos está en
 [el contrato](CONTRATO-NOVEDADES-POR-WHATSAPP.md).
 
 | Tabla | Para qué existe | Columnas que importan |
 |---|---|---|
-| `vinculo_whatsapp` | Que un número va a escribir, o ya escribió, por una postulación. Una fila por cada vez que se enciende WhatsApp (antes de la `V92`, se pulsaba el botón) sin un vínculo vivo; desde la `V92`, también la del anuncio de un número sin procesos vivos, sin postulación | postulacion_id, persona_id, referencia, telefono, estado, consentimiento_id, anuncio_caduca_en, vinculado_en, cerrado_en, motivo_cierre, revocacion_enviada_en |
+| `vinculo_whatsapp` | Que un número recibe, o espera recibir, las novedades de una postulación. Una fila por cada vez que se enciende WhatsApp (antes de la `V92`, se pulsaba el botón) sin un vínculo vivo —desde la `V100`, ya `ACTIVO`— o se postula con él encendido; de la `V92` a la `V100`, también la del anuncio de un número sin procesos vivos, sin postulación | postulacion_id, persona_id, referencia, telefono, estado, consentimiento_id, anuncio_caduca_en, vinculado_en, cerrado_en, motivo_cierre, revocacion_enviada_en |
 | `aviso_whatsapp` | Un «te toca» que EX le debe al bot, uno por transición y tipo; el de más tiempo para la prueba (`V89`), uno por prueba y fecha nueva, sin transición. Su `id` es el `avisoId` del contrato | postulacion_id, vinculo_whatsapp_id, transicion_estado_id, intento_prueba_id, plazo_en, tipo, estado, telefono, nombre, vacante, texto, intentos, proximo_intento_en, ultimo_error |
 | `whatsapp_baja` | Los números que escribieron BAJA al bot | telefono, dada_en |
 | `preferencia_aviso` | Cómo quiere cada candidato enterarse de sus procesos (`V92`): correo, campana y el interruptor de WhatsApp de la cuenta. Una fila por persona, solo cuando cambia algo; sin ella, todo por defecto | persona_id, correo, portal, whatsapp_activo, mensaje_vistas, mensaje_visto_en, guia_avisos_vista_en (`V93`) |
 | `resultado_whatsapp` | El resultado de una postulación que terminó con el vínculo `ACTIVO`, lo que el bot puede consultar 30 días (`V76`). Uno por postulación | postulacion_id, vinculo_whatsapp_id, tipo, fecha, revision, es_correccion, consultable_hasta, acceso_revocado_en, acceso_revocado_motivo |
 | `evento_whatsapp` | Un evento v2 que EX le debe al bot: `RESULTADO` o `CONVOCATORIA_CERRADA` (`V76`). Su `id` es el `eventoId` del contrato v2 | postulacion_id, vinculo_whatsapp_id, tipo, revision, estado, telefono, referencia, nombre, vacante, ocurrido_en, resultado_*, convocatoria_cerrada_en, aviso_autorizado, aviso_caduca_en, cierra_vinculo, intentos, motivo |
 
-**El vínculo vive en cuatro estados**: `PENDIENTE` (pulsó y EX anunció el número; el anuncio
-dura 24 horas y volver a pulsar lo renueva sobre la misma fila), `ACTIVO` (escribió desde ese
-número), `REVOCADO` (dejó de recibir, cambió de celular o el proceso terminó) y `SUPRIMIDO`
-(escribió BAJA). **Solo hay uno vivo por postulación**, así que el doble clic renueva y no
-duplica. Solo `ACTIVO` recibe avisos: quien pulsó y nunca escribió no recibe nada, porque el bot
-nunca escribe primero.
+**El vínculo vive en cuatro estados**: `PENDIENTE` (EX anunció el número y espera al bot; el
+anuncio dura 24 horas), `ACTIVO` (el bot lo vinculó: con un clic desde el portal o porque
+escribió desde ese número), `REVOCADO` (dejó de recibir, cambió de celular, el proceso terminó o,
+con la `V100`, se quedó esperando un mensaje que nunca llegó) y `SUPRIMIDO` (escribió BAJA).
+**Solo hay uno vivo por postulación**, así que el doble clic no duplica. Solo `ACTIVO` recibe
+avisos. **Desde la `V100` (09/12/2026) encender WhatsApp deja `ACTIVO` de una vez** y el bot le
+manda primero la confirmación; desde el portal, `PENDIENTE` solo queda en la postulación nueva que
+el bot no pudo vincular al momento: el sondeo de siempre le anuncia el número al bot (la ruta por
+proceso que el portal ya no usa sigue anunciando). Hasta entonces, quien lo
+encendía con un número sin comprobar y nunca escribía no recibía nada, porque el bot no escribía
+primero.
 
 **`referencia` es lo que viaja al bot como `postulacionRef`**, y es opaca a propósito: ni el id
 interno ni el `uuid` del portal, sino `pw_` y 32 cifras hexadecimales, una por vínculo.
@@ -1723,15 +1742,15 @@ la revocación.
 **La baja es del número, no de una postulación**, y por eso va aparte: puede llegar cuando ya no
 queda ningún vínculo vivo. Con el número en `whatsapp_baja` no sale ningún aviso. Hasta la `V92`
 el portal no volvía a ofrecer WhatsApp con él; desde la `V92` la BAJA apaga el interruptor de la
-cuenta, y volver a encenderlo es con un clic —el número ya está comprobado— y lo saca de
-`whatsapp_baja`.
+cuenta, y volver a encenderlo es con un clic y lo saca de `whatsapp_baja`.
 
 **`preferencia_aviso` manda sobre los tres canales de sus procesos** (`V92`). `correo` y `portal`
 los leen el correo y la campana antes de salir: apagados, no sale nada —ni fila en
 `correo_enviado` ni aviso en `aviso_portal`—, aunque los correos de la cuenta (crearla, recuperar
 la clave, el borrado) y los avisos de las reseñas de su perfil salen siempre. `whatsapp_activo` es
 el interruptor de la cuenta: postular con él encendido vincula la postulación sola, y lo apagan el
-propio candidato, la BAJA y el cambio de celular. `mensaje_vistas` y `mensaje_visto_en` cuentan el
+propio candidato, la BAJA y el cambio de celular (y, una sola vez, la `V100` a quien se quedó
+esperando su mensaje). `mensaje_vistas` y `mensaje_visto_en` cuentan el
 mensaje flotante que pedía la spec; el portal no lo pinta (la invitación es el último paso de la
 guía de la primera vez), pero el contador se mantiene.
 

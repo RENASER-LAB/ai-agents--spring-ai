@@ -87,6 +87,17 @@ public final class TextosDeWhatsapp {
         return "https://wa.me/" + numeroBot + "?text=" + codificar(mensaje(nombre, apellidos, vacante));
     }
 
+    /** Lo que va escrito en el chat de «¿Tienes dudas?» de los ajustes de avisos (09/12/2026). */
+    public static final String UNA_DUDA = "Hola, tengo una duda sobre mi postulación";
+
+    /**
+     * El chat del bot de «¿Tienes dudas?», con {@link #UNA_DUDA} ya escrito. Escribir ahí no
+     * enciende ni apaga nada: el número ya está vinculado y el bot le atiende como postulante.
+     */
+    public static String chatDeDudas(String numeroBot) {
+        return "https://wa.me/" + numeroBot + "?text=" + codificar(UNA_DUDA);
+    }
+
     /** «Hola, soy Ana Pérez. Quiero saber cómo va mi postulación a Asistente Contable.» */
     public static String mensaje(String nombre, String apellidos, String vacante) {
         String quien = (vacio(nombre) ? "" : nombre.trim())

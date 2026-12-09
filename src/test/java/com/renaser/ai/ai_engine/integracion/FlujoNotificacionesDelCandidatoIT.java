@@ -48,11 +48,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * Notificaciones del candidato, de punta a punta en EX (V92,
- * specs/Ready/notificaciones-del-candidato/spec.md), con el bot falso en memoria.
+ * specs/Ready/notificaciones-del-candidato/spec.md; desde el 09/12/2026,
+ * specs/Ready/whatsapp-con-un-interruptor.md), con el bot falso en memoria.
  *
- * <p>Lucía postula a dos vacantes de RENASER: el mensaje flotante, encender WhatsApp con mensaje,
- * la postulación nueva que se vincula sola, apagarlo y volver con un clic, la BAJA y la vuelta,
- * el bot caído, el correo y la campana apagados, el número de otra cuenta y el cambio de número.
+ * <p>Lucía postula a dos vacantes de RENASER: el mensaje flotante, encender WhatsApp con un clic sin
+ * haber escrito nunca al bot, la postulación nueva que se vincula sola, apagarlo y volver, la BAJA
+ * y la vuelta, el bot caído o sin conocer el número, el correo y la campana apagados, el número de
+ * otra cuenta y el cambio de número; y otras dos cuentas: una sin procesos vivos y otra que se
+ * quedó esperando con el camino por mensaje de antes.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
@@ -212,103 +215,104 @@ class FlujoNotificacionesDelCandidatoIT {
         assertThat(notificaciones("lucia").at("/mensaje/mostrar").asBoolean()).isFalse();
     }
 
-    // ============ Encender con mensaje ============
+    // ============ Encender: siempre un clic ============
 
     @Test
     @Order(5)
-    @DisplayName("AC-02 · sin comprobar: firma WHATSAPP_CUENTA, un vínculo PENDIENTE por proceso vivo y el enlace al chat")
-    void encenderConMensaje() throws Exception {
+    @DisplayName("AC-01 y AC-06 · un número que nunca escribió: un clic deja ACTIVO sus procesos y confirma; el doble clic no repite nada")
+    void encenderConUnClic() throws Exception {
         JsonNode hecho = respuesta(conToken(post("/api/v1/portal/notificaciones/whatsapp"), token.get("lucia"), null));
 
-        assertThat(hecho.get("resultado").asText()).isEqualTo("POR_MENSAJE");
-        assertThat(hecho.get("enlace").asText()).startsWith("https://wa.me/");
-        assertThat(hecho.at("/notificaciones/whatsapp/estado").asText()).isEqualTo("ESPERANDO");
+        assertThat(hecho.get("resultado").asText()).isEqualTo("ACTIVADO");
+        assertThat(hecho.get("confirmacionEnviada").asBoolean()).isTrue();
+        // Ningún chat que abrir: la respuesta ya no lo trae.
+        assertThat(hecho.has("enlace")).isFalse();
+        assertThat(hecho.at("/notificaciones/whatsapp/estado").asText()).isEqualTo("ACTIVO");
+        assertThat(hecho.at("/notificaciones/whatsapp/numero").asText()).isEqualTo("+51 987 640 001");
+        assertThat(hecho.at("/notificaciones/whatsapp/chatDeDudas").asText())
+                .startsWith("https://wa.me/").contains("text=Hola%2C%20tengo%20una%20duda");
         assertThat(contar("""
                 select count(*) from consentimiento c join texto_consentimiento t on t.id = c.texto_consentimiento_id
                  where t.tipo = 'WHATSAPP_CUENTA' and c.postulacion_id is null and c.persona_id =
                        (select persona_id from usuario where correo = 'lucia.v92@correo.pe')""")).isEqualTo(1);
         assertThat(jdbc.queryForObject("select estado from vinculo_whatsapp where postulacion_id = ?", String.class,
-                postulacion.get("a"))).isEqualTo("PENDIENTE");
-        // El anuncio salió al bot con el consentimiento como lo entiende su contrato: WHATSAPP.
-        assertThat(bot().registroDe(LUCIA)).filteredOn(l -> "ESPERA".equals(l.tipo())).singleElement()
-                .satisfies(l -> assertThat(((Map<?, ?>) l.cuerpo().get("consentimiento")).get("tipo"))
-                        .isEqualTo("WHATSAPP"));
+                postulacion.get("a"))).isEqualTo("ACTIVO");
+        // Al bot, la ACTIVACION —que confirma con avisos_activados— y ningún anuncio de número.
+        assertThat(bot().registroDe(LUCIA)).singleElement().satisfies(l -> {
+            assertThat(l.tipo()).isEqualTo("VINCULACION");
+            assertThat(l.cuerpo().get("motivo")).isEqualTo("ACTIVACION");
+        });
 
-        // Doble clic: la misma firma, el mismo vínculo renovado.
-        respuesta(conToken(post("/api/v1/portal/notificaciones/whatsapp"), token.get("lucia"), null));
+        // Doble clic: la misma firma, el mismo vínculo, ni otra activación ni otra confirmación.
+        JsonNode otra = respuesta(conToken(post("/api/v1/portal/notificaciones/whatsapp"), token.get("lucia"), null));
+        assertThat(otra.get("confirmacionEnviada").asBoolean()).isFalse();
         assertThat(contar("select count(*) from consentimiento c join texto_consentimiento t "
                 + "on t.id = c.texto_consentimiento_id where t.tipo = 'WHATSAPP_CUENTA'")).isEqualTo(1);
         assertThat(contar("select count(*) from vinculo_whatsapp where postulacion_id = " + postulacion.get("a")))
                 .isEqualTo(1);
+        assertThat(bot().registroDe(LUCIA)).hasSize(1);
+        assertThat(notificaciones("lucia").at("/mensaje/mostrar").asBoolean()).isFalse();
     }
 
     @Test
     @Order(6)
-    @DisplayName("AC-03 · cuando escribe al bot, sus procesos quedan ACTIVO y el botón dice «WhatsApp activo»")
-    void escribeYQuedaActivo() throws Exception {
-        firmado("/api/v1/integraciones/whatsapp/vinculos",
-                "{\"telefono\":\"" + LUCIA + "\",\"wamid\":\"w-lucia\",\"texto\":\"hola\"}")
-                .andExpect(status().isOk());
-
-        assertThat(jdbc.queryForObject("select estado from vinculo_whatsapp where postulacion_id = ?", String.class,
-                postulacion.get("a"))).isEqualTo("ACTIVO");
-        JsonNode estado = notificaciones("lucia");
-        assertThat(estado.at("/whatsapp/estado").asText()).isEqualTo("ACTIVO");
-        assertThat(estado.at("/whatsapp/numero").asText()).isEqualTo("+51 9•• ••• 001");
-        assertThat(estado.at("/whatsapp/comprobado").asBoolean()).isTrue();
-        assertThat(estado.at("/mensaje/mostrar").asBoolean()).isFalse();
-    }
-
-    @Test
-    @Order(7)
-    @DisplayName("AC-06 · con WhatsApp activo, la postulación nueva queda vinculada sola, con NUEVA_POSTULACION")
+    @DisplayName("AC-04 · con WhatsApp activo, la postulación nueva queda vinculada sola, con NUEVA_POSTULACION y sin otra confirmación")
     void laNuevaSeVinculaSola() throws Exception {
         postular("lucia", vacanteB, "b");
 
         assertThat(jdbc.queryForObject("select estado from vinculo_whatsapp where postulacion_id = ?", String.class,
                 postulacion.get("b"))).isEqualTo("ACTIVO");
-        assertThat(bot().registroDe(LUCIA)).filteredOn(l -> "VINCULACION".equals(l.tipo())).singleElement()
-                .satisfies(l -> assertThat(l.cuerpo().get("motivo")).isEqualTo("NUEVA_POSTULACION"));
+        assertThat(bot().registroDe(LUCIA)).filteredOn(l -> "VINCULACION".equals(l.tipo()))
+                .extracting(l -> l.cuerpo().get("motivo")).containsExactly("ACTIVACION", "NUEVA_POSTULACION");
     }
 
     // ============ Apagar y volver con un clic ============
 
     @Test
-    @Order(8)
-    @DisplayName("AC-07 · apagarlo cierra todos sus vínculos con DEJAR_DE_RECIBIR; volver a encenderlo es un clic")
+    @Order(7)
+    @DisplayName("AC-08 y AC-07 · apagarlo cierra todos sus vínculos con DEJAR_DE_RECIBIR; volver a encenderlo antes de 24 h es un clic sin otra confirmación")
     void apagarYVolver() throws Exception {
         JsonNode apagado = respuesta(conToken(delete("/api/v1/portal/notificaciones/whatsapp"), token.get("lucia"), null));
         assertThat(apagado.at("/whatsapp/estado").asText()).isEqualTo("APAGADO");
+        assertThat(apagado.at("/whatsapp/chatDeDudas").isNull()).isTrue();
+        assertThat(apagado.at("/correo/activo").asBoolean()).isTrue();
+        assertThat(apagado.at("/portal/activo").asBoolean()).isTrue();
         assertThat(jdbc.queryForList("select motivo_cierre from vinculo_whatsapp where persona_id = "
                 + "(select persona_id from usuario where correo = 'lucia.v92@correo.pe')", String.class))
                 .containsOnly("DEJAR_DE_RECIBIR");
 
         JsonNode hecho = respuesta(conToken(post("/api/v1/portal/notificaciones/whatsapp"), token.get("lucia"), null));
         assertThat(hecho.get("resultado").asText()).isEqualTo("ACTIVADO");
-        assertThat(hecho.get("confirmacionEnviada").asBoolean()).isTrue();
         assertThat(hecho.at("/notificaciones/whatsapp/estado").asText()).isEqualTo("ACTIVO");
         assertThat(activosDe("lucia")).isEqualTo(2);
+        // AC-07 · el bot la vincula con ACTIVACION, pero la confirmó en el orden 5, hace menos de
+        // 24 h: no manda otra, y el portal no dice que se la mandó.
+        assertThat(bot().registroDe(LUCIA)).filteredOn(l -> "VINCULACION".equals(l.tipo()))
+                .extracting(l -> l.cuerpo().get("motivo")).last().isEqualTo("ACTIVACION");
+        assertThat(hecho.get("confirmacionEnviada").asBoolean()).isFalse();
     }
 
     // ============ La BAJA ============
 
     @Test
-    @Order(9)
-    @DisplayName("AC-05 · tras la BAJA: «apagado por BAJA»; encender llama con ACTIVACION, sale de la baja y sin abrir el chat")
+    @Order(8)
+    @DisplayName("AC-09 y AC-05 · tras la BAJA: «apagado por BAJA»; encender llama con ACTIVACION y sale de la baja")
     void laBajaYLaVuelta() throws Exception {
         firmado("/api/v1/integraciones/whatsapp/bajas", "{\"telefono\":\"" + LUCIA + "\"}").andExpect(status().isNoContent());
         JsonNode tras = notificaciones("lucia");
         assertThat(tras.at("/whatsapp/estado").asText()).isEqualTo("APAGADO");
         assertThat(tras.at("/whatsapp/porBaja").asBoolean()).isTrue();
         assertThat(tras.at("/whatsapp/bajaEn").asText()).matches("\\d{4}-\\d{2}-\\d{2}");
-        // AC-10 · la BAJA reinicia el contador, y postuló a B después de verlo: sale el de volver.
+        // AC-10 de la V92 · la BAJA reinicia el contador, y postuló a B después de verlo: sale el de volver.
         assertThat(tras.at("/mensaje/mostrar").asBoolean()).isTrue();
         assertThat(tras.at("/mensaje/situacion").asText()).isEqualTo("TRAS_BAJA");
 
+        // La BAJA suele llegar días después de la confirmación: el bot puede volver a confirmar.
+        bot().confirmacionVieja(LUCIA);
         JsonNode hecho = respuesta(conToken(post("/api/v1/portal/notificaciones/whatsapp"), token.get("lucia"), null));
 
         assertThat(hecho.get("resultado").asText()).isEqualTo("ACTIVADO");
-        assertThat(hecho.get("enlace").isNull()).isTrue();
+        assertThat(hecho.get("confirmacionEnviada").asBoolean()).isTrue();
         assertThat(contar("select count(*) from whatsapp_baja where telefono = '" + LUCIA + "'")).isZero();
         assertThat(activosDe("lucia")).isEqualTo(2);
         assertThat(bot().registroDe(LUCIA)).filteredOn(l -> "VINCULACION".equals(l.tipo()))
@@ -316,11 +320,14 @@ class FlujoNotificacionesDelCandidatoIT {
     }
 
     @Test
-    @Order(10)
-    @DisplayName("AC-13 · si el bot no contesta: 503, sigue en la baja y no se crea ningún vínculo")
-    void elBotCaido() throws Exception {
+    @Order(9)
+    @DisplayName("AC-16 · con el bot caído o sin conocer el número (404 SIN_CONVERSACION): 503, sigue en la baja y no cambia nada")
+    void elBotCaidoOSinConversacion() throws Exception {
         firmado("/api/v1/integraciones/whatsapp/bajas", "{\"telefono\":\"" + LUCIA + "\"}").andExpect(status().isNoContent());
         int vinculosAntes = contar("select count(*) from vinculo_whatsapp");
+        int firmasAntes = contar("select count(*) from consentimiento");
+        int llamadasAntes = bot().registroDe(LUCIA).size();
+
         bot().fallar(true);
         try {
             conToken(post("/api/v1/portal/notificaciones/whatsapp"), token.get("lucia"), null)
@@ -329,9 +336,22 @@ class FlujoNotificacionesDelCandidatoIT {
         } finally {
             bot().fallar(false);
         }
+        bot().sinConversacion(LUCIA, true);
+        try {
+            conToken(post("/api/v1/portal/notificaciones/whatsapp"), token.get("lucia"), null)
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.codigo").value("NO_SE_PUDO_ACTIVAR"));
+        } finally {
+            bot().sinConversacion(LUCIA, false);
+        }
+
         assertThat(contar("select count(*) from whatsapp_baja where telefono = '" + LUCIA + "'")).isEqualTo(1);
         assertThat(contar("select count(*) from vinculo_whatsapp")).isEqualTo(vinculosAntes);
-        assertThat(notificaciones("lucia").at("/whatsapp/estado").asText()).isEqualTo("APAGADO");
+        assertThat(contar("select count(*) from consentimiento")).isEqualTo(firmasAntes);
+        assertThat(bot().registroDe(LUCIA)).hasSize(llamadasAntes);
+        JsonNode estado = notificaciones("lucia");
+        assertThat(estado.at("/whatsapp/estado").asText()).isEqualTo("APAGADO");
+        assertThat(estado.at("/whatsapp/chatDeDudas").isNull()).isTrue();
 
         // Ya contesta: se activa.
         respuesta(conToken(post("/api/v1/portal/notificaciones/whatsapp"), token.get("lucia"), null));
@@ -341,8 +361,8 @@ class FlujoNotificacionesDelCandidatoIT {
     // ============ Correo y campana ============
 
     @Test
-    @Order(11)
-    @DisplayName("AC-08 y AC-09 · con correo y campana apagados, la etapa no manda correo ni marca la campana, pero sí WhatsApp")
+    @Order(10)
+    @DisplayName("AC-03 · con correo y campana apagados, la etapa no manda correo ni marca la campana, pero sí WhatsApp")
     void correoYCampanaApagados() throws Exception {
         JsonNode cambiado = respuesta(conToken(patch("/api/v1/portal/notificaciones"), token.get("lucia"),
                 "{\"correo\":false,\"portal\":false}"));
@@ -359,8 +379,8 @@ class FlujoNotificacionesDelCandidatoIT {
                 .isZero();
         assertThat(contar("select count(*) from aviso_portal where postulacion_id = " + postulacion.get("a")
                 + " and tipo = 'PRUEBA_DISPONIBLE'")).isZero();
-        assertThat(contar("select count(*) from aviso_whatsapp where postulacion_id = " + postulacion.get("a")))
-                .isEqualTo(1);
+        assertThat(contar("select count(*) from aviso_whatsapp where postulacion_id = " + postulacion.get("a")
+                + " and tipo = 'PRUEBA_DISPONIBLE'")).isEqualTo(1);
         // El proceso enseña su estado nuevo igual.
         assertThat(respuesta(conTokenGet("/api/v1/portal/postulaciones/" + uuidDe("a"), token.get("lucia")))
                 .at("/resumen/estado").asText()).isEqualTo("PRUEBA_TURNO_CANDIDATO");
@@ -373,8 +393,8 @@ class FlujoNotificacionesDelCandidatoIT {
     // ============ El cambio de número ============
 
     @Test
-    @Order(12)
-    @DisplayName("AC-12 · con WhatsApp activo cambia su número: queda APAGADO con cambioDeNumero y activar abre el chat")
+    @Order(11)
+    @DisplayName("Con WhatsApp activo cambia su número: queda APAGADO, y encenderlo con el nuevo es un clic")
     void cambioDeNumero() throws Exception {
         conToken(put("/api/v1/portal/cuenta/telefono"), token.get("lucia"), "{\"telefono\":\"987 640 009\"}")
                 .andExpect(status().isOk());
@@ -386,29 +406,83 @@ class FlujoNotificacionesDelCandidatoIT {
         assertThat(estado.at("/whatsapp/numero").asText()).isEqualTo("+51 987 640 009");
 
         JsonNode hecho = respuesta(conToken(post("/api/v1/portal/notificaciones/whatsapp"), token.get("lucia"), null));
-        assertThat(hecho.get("resultado").asText()).isEqualTo("POR_MENSAJE");
-        assertThat(hecho.at("/notificaciones/whatsapp/estado").asText()).isEqualTo("ESPERANDO");
+        assertThat(hecho.get("resultado").asText()).isEqualTo("ACTIVADO");
+        assertThat(hecho.at("/notificaciones/whatsapp/estado").asText()).isEqualTo("ACTIVO");
+        assertThat(hecho.at("/notificaciones/whatsapp/numero").asText()).isEqualTo("+51 987 640 009");
+        assertThat(bot().registroDe("+51987640009")).singleElement()
+                .satisfies(l -> assertThat(l.cuerpo().get("motivo")).isEqualTo("ACTIVACION"));
     }
 
     // ============ Sin procesos vivos ============
 
     @Test
-    @Order(13)
-    @DisplayName("Sin procesos vivos y sin comprobar: se anuncia el número solo; al escribir, «sin procesos activos» y queda encendido")
+    @Order(12)
+    @DisplayName("AC-10 y AC-11 · sin procesos vivos queda encendido sin mandar nada; al postular, su postulación se vincula sola")
     void sinProcesosVivos() throws Exception {
         crearCuenta("otra2", "Otra", "987 640 003").andExpect(status().isCreated());
         entrar("otra2");
 
         JsonNode hecho = respuesta(conToken(post("/api/v1/portal/notificaciones/whatsapp"), token.get("otra2"), null));
-        assertThat(hecho.get("resultado").asText()).isEqualTo("POR_MENSAJE");
-        assertThat(contar("select count(*) from vinculo_whatsapp where telefono = '+51987640003' "
-                + "and postulacion_id is null and estado = 'PENDIENTE'")).isEqualTo(1);
+        assertThat(hecho.get("resultado").asText()).isEqualTo("ACTIVADO");
+        assertThat(hecho.get("confirmacionEnviada").asBoolean()).isFalse();
+        assertThat(hecho.at("/notificaciones/whatsapp/estado").asText()).isEqualTo("ACTIVO");
+        assertThat(hecho.at("/notificaciones/whatsapp/numero").asText()).isEqualTo("+51 987 640 003");
+        assertThat(contar("select count(*) from vinculo_whatsapp where telefono = '+51987640003'")).isZero();
+        assertThat(bot().registroDe("+51987640003")).isEmpty();
 
-        firmado("/api/v1/integraciones/whatsapp/vinculos",
-                "{\"telefono\":\"+51987640003\",\"wamid\":\"w-otra\",\"texto\":\"hola\"}")
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.codigo").value("PROCESO_TERMINADO"));
-        assertThat(notificaciones("otra2").at("/whatsapp/estado").asText()).isEqualTo("ACTIVO");
+        // AC-11 · postula: la postulación queda vinculada (el bot, que no conoce el número, confirma primero).
+        postular("otra2", vacanteA, "otra2");
+        assertThat(jdbc.queryForObject("select estado from vinculo_whatsapp where postulacion_id = ?", String.class,
+                postulacion.get("otra2"))).isEqualTo("ACTIVO");
+        assertThat(bot().registroDe("+51987640003")).singleElement()
+                .satisfies(l -> assertThat(l.cuerpo().get("motivo")).isEqualTo("NUEVA_POSTULACION"));
+    }
+
+    // ============ Quien se quedó esperando ============
+
+    @Test
+    @Order(13)
+    @DisplayName("AC-13, AC-14 y AC-15 · con un PENDIENTE de antes: lo ve apagado, su etapa no sale por WhatsApp y encender es AC-01")
+    void unPendienteDeAntes() throws Exception {
+        crearCuenta("espera", "Espera", "987 640 004").andExpect(status().isCreated());
+        entrar("espera");
+        postular("espera", vacanteB, "espera");
+        long persona = jdbc.queryForObject("select persona_id from usuario where correo = 'espera.v92@correo.pe'",
+                Long.class);
+        long firma = jdbc.queryForObject("select id from consentimiento where persona_id = ? order by id limit 1",
+                Long.class, persona);
+        // Como lo dejaba el camino por mensaje: un anuncio todavía vigente que nunca recibió su mensaje.
+        jdbc.update("""
+                insert into vinculo_whatsapp (postulacion_id, persona_id, referencia, telefono, estado,
+                                              consentimiento_id, anunciado_en, anuncio_caduca_en)
+                values (?, ?, 'pw_espera_de_antes', '+51987640004', 'PENDIENTE', ?, now() - interval '1 hour',
+                        now() + interval '23 hours')""", postulacion.get("espera"), persona, firma);
+
+        JsonNode estado = notificaciones("espera");
+        assertThat(estado.at("/whatsapp/estado").asText()).isEqualTo("APAGADO");
+        assertThat(estado.at("/whatsapp/chatDeDudas").isNull()).isTrue();
+
+        // AC-14 · avanza de etapa: correo y campana, ningún WhatsApp.
+        jdbc.update("update postulacion set estado_codigo = 'PERFIL_CALIFICANDO' where id = ?", postulacion.get("espera"));
+        enUnaTransaccion.executeWithoutResult(t -> maquina.transicionar(
+                postulacionesRepo.findById(postulacion.get("espera")).orElseThrow(), "PRUEBA_TURNO_CANDIDATO", null,
+                "Movida por la prueba", true, false, null, true));
+        assertThat(contar("select count(*) from correo_enviado c join postulacion p on p.usuario_id = c.usuario_id "
+                + "where p.id = " + postulacion.get("espera") + " and c.plantilla_correo_codigo = 'PRUEBA_DISPONIBLE'"))
+                .isEqualTo(1);
+        assertThat(contar("select count(*) from aviso_portal where postulacion_id = " + postulacion.get("espera")
+                + " and tipo = 'PRUEBA_DISPONIBLE'")).isEqualTo(1);
+        assertThat(contar("select count(*) from aviso_whatsapp where postulacion_id = " + postulacion.get("espera")))
+                .isZero();
+
+        // AC-15 · enciende: el mismo vínculo, ACTIVO con un clic y su referencia de antes.
+        JsonNode hecho = respuesta(conToken(post("/api/v1/portal/notificaciones/whatsapp"), token.get("espera"), null));
+        assertThat(hecho.get("confirmacionEnviada").asBoolean()).isTrue();
+        assertThat(hecho.at("/notificaciones/whatsapp/estado").asText()).isEqualTo("ACTIVO");
+        assertThat(jdbc.queryForObject("select estado || ' ' || referencia from vinculo_whatsapp where postulacion_id = ?",
+                String.class, postulacion.get("espera"))).isEqualTo("ACTIVO pw_espera_de_antes");
+        assertThat(contar("select count(*) from vinculo_whatsapp where postulacion_id = " + postulacion.get("espera")))
+                .isEqualTo(1);
     }
 
     // ============ ayudas ============

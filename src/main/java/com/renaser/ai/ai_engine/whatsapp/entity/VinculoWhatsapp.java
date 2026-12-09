@@ -41,6 +41,11 @@ public class VinculoWhatsapp {
      * cuenta al bot en la revocación.
      */
     public static final String POR_BORRADO_DE_DATOS = "BORRADO_DATOS";
+    /**
+     * Esperaba un mensaje desde el portal que nunca llegó, y el camino por mensaje desapareció
+     * (V100, 09/12/2026): la migración lo cerró. No viaja: el anuncio del bot caduca solo.
+     */
+    public static final String POR_CADUCAR_SIN_MENSAJE = "CADUCO_SIN_MENSAJE";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -84,14 +89,17 @@ public class VinculoWhatsapp {
         return PENDIENTE.equals(estado) && anuncioCaducaEn != null && anuncioCaducaEn.isAfter(ahora);
     }
 
-    /** Lo cierra con su motivo y deja la revocación para el sondeo (salvo la baja: el bot ya lo sabe). */
+    /**
+     * Lo cierra con su motivo y deja la revocación para el sondeo (salvo la baja, que el bot ya
+     * sabe, y el anuncio que caducó sin mensaje, que el bot no entiende como revocación).
+     */
     public void cerrar(String nuevoEstado, String motivo, Instant ahora) {
         this.estado = nuevoEstado;
         this.motivoCierre = motivo;
         this.cerradoEn = ahora;
         this.anuncioProximoIntentoEn = null;
-        if (POR_BAJA.equals(motivo)) {
-            // El bot es quien nos lo contó: no hace falta revocarle nada.
+        if (POR_BAJA.equals(motivo) || POR_CADUCAR_SIN_MENSAJE.equals(motivo)) {
+            // El bot es quien nos lo contó, o no hay nada que contarle: no se le revoca nada.
             this.revocacionEnviadaEn = ahora;
             this.revocacionProximoIntentoEn = null;
         } else {
