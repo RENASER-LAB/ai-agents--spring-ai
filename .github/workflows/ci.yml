@@ -2,10 +2,12 @@
 #
 #   build    compila, corre los tests unitarios y los de integración (Testcontainers),
 #            y manda la cobertura a SonarCloud, que vigila el código NUEVO del PR.
-#   estatico Semgrep (patrones prohibidos, reglas en .semgrep/) y Gitleaks (secretos).
+#   estatico Semgrep (patrones prohibidos, reglas en .semgrep/), Gitleaks (secretos) y la
+#            prueba del guion que despliega, sin servidor.
 #   desplegar solo cuando main cambia y los otros dos quedaron en verde: construye la
-#            imagen, la sube a ECR y le dice a la maquina de EC2 que se actualice. Sin
-#            ninguna clave de AWS guardada: se usa OIDC.
+#            imagen, la sube a ECR y le dice a la maquina de EC2 que se actualice. Si la
+#            nueva no contesta, la maquina vuelve sola a la de antes y esto sale en rojo.
+#            Sin ninguna clave de AWS guardada: se usa OIDC.
 #
 # La prueba que llama a DeepSeek de verdad (CalificacionIaRealIT) NO corre aquí: se
 # apaga sola si no existe la variable RENASER_IA_REAL. Ver docs/CI-CD.md.
@@ -91,6 +93,11 @@ jobs:
           docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:latest \
             git /repo --redact --verbose
 
+      # Con docker, curl y aws de mentira: tarda un segundo. Un fallo aquí no se vería hasta
+      # el día que una versión no arranque, que es cuando la vuelta atrás tiene que funcionar.
+      - name: La vuelta atrás del despliegue
+        run: bash despliegue/probar-desplegar.sh
+
   desplegar:
     name: desplegar a AWS
     needs: [build, estatico]
@@ -133,10 +140,14 @@ jobs:
 
       # Dos etiquetas a propósito. «latest» es la que despliega, y el SHA del commit es la
       # que permite volver atrás: sin ella, «la versión anterior» no tiene nombre y para
-      # revertir hay que reconstruir desde el código.
+      # revertir hay que reconstruir desde el código. El commit va además DENTRO de la imagen,
+      # porque a la máquina solo llega «latest»: así desplegar.sh puede decir cuál quedó sirviendo.
       - name: Construir y subir la imagen
         run: |
-          docker build             -t "$REGISTRO/$REPOSITORIO:${{ github.sha }}"             -t "$REGISTRO/$REPOSITORIO:latest" .
+          docker build \
+            --label "org.opencontainers.image.revision=${{ github.sha }}" \
+            -t "$REGISTRO/$REPOSITORIO:${{ github.sha }}" \
+            -t "$REGISTRO/$REPOSITORIO:latest" .
           docker push "$REGISTRO/$REPOSITORIO:${{ github.sha }}"
           docker push "$REGISTRO/$REPOSITORIO:latest"
 

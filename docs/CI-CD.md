@@ -11,6 +11,7 @@ La regla es una sola: **si algo sale rojo, el cambio no se fusiona.**
 | Reglas de arquitectura | Que las fronteras acordadas se respeten: controladores sin repositorios, la frontera con el módulo de agentes, la lista del candado de Swagger | `ArquitecturaTest` |
 | Patrones prohibidos | Que la IA no lea el currículum sin anonimizar, que no aparezcan rutas públicas nuevas fuera de `ConfiguracionSeguridad`, que ningún error se trague por consola | `.semgrep/` |
 | Secretos filtrados | Que ninguna clave quede en el código ni en la historia de git | Gitleaks |
+| La vuelta atrás del despliegue | Que la máquina vuelva sola a la versión de antes cuando la nueva no arranca. Sin servidor: Docker, `curl` y AWS son de mentira | `despliegue/probar-desplegar.sh` |
 | Cobertura y duplicación de lo nuevo | Que lo que **este PR** añade o cambia tenga tests (al menos 80 %, contando líneas **y** ramas) y no repita código (como mucho 3 % de líneas duplicadas). No pide nada sobre el código viejo | SonarCloud |
 
 La prueba que llama a DeepSeek de verdad (`CalificacionIaRealIT`) **no corre aquí**:
@@ -26,11 +27,54 @@ RENASER_IA_REAL=si ./mvnw verify -Dit.test=CalificacionIaRealIT
 2. Si todo queda en verde, se construye la imagen con el `Dockerfile`, se sube a ECR y
    se le dice a la máquina de EC2 que se actualice. El servidor baja la imagen él solo,
    con su propio rol: desde GitHub no sale ninguna credencial de la aplicación.
-3. Un *smoke test* comprueba que se llega desde internet. Si no contesta, el despliegue
-   queda marcado en rojo.
+3. La máquina espera hasta 150 segundos a que la versión nueva conteste. **Si no contesta,
+   vuelve sola a la de antes** y el despliegue queda en rojo: ver
+   [Si la versión nueva no arranca](#si-la-versión-nueva-no-arranca).
+4. Un *smoke test* comprueba que se llega desde internet. Si no contesta, el despliegue
+   queda marcado en rojo, pero aquí ya no se vuelve atrás.
 
 **Nada se despliega sin pasar la tubería**: el trabajo de despliegue lleva
 `needs: [build, estatico]`, así que con cualquiera de los dos en rojo no llega a correr.
+
+## Si la versión nueva no arranca
+
+La máquina vuelve sola a lo que estaba sirviendo: la misma imagen **y** la misma configuración.
+El servicio se corta entre tres y cuatro minutos. **El despliegue queda en rojo aunque la vuelta
+salga bien**, porque lo nuevo no se publicó.
+
+El final del paso «Desplegar en la máquina» dice cómo quedó:
+
+| Dice | Qué hacer |
+|---|---|
+| `NO SE PUBLICO la version nueva. Sirve la de antes: commit …` | Hay servicio. Se arregla lo que falló y se fusiona otra vez |
+| `HAY QUE ENTRAR A LA MAQUINA: …` | No se pudo volver, y dice por qué. No hay servicio: es urgente. Se entra como en el [paso 5](../despliegue/README.md#5-las-credenciales) |
+
+Más arriba salen las últimas líneas del registro de la versión que falló. El registro entero queda
+en la máquina, en `/opt/renaser/ultimo-fallo.log`, hasta el siguiente fallo. En GitHub se tapan los
+«Detail:» de la base, porque llevan datos de personas y ese registro es público.
+
+### La base de datos no vuelve atrás
+
+La versión nueva aplica sus migraciones al arrancar, antes de contestar, y las que entran se
+quedan. Que la de antes pueda volver depende de qué hicieron:
+
+| Qué pasó con la migración | ¿Puede volver la de antes? |
+|---|---|
+| Falló a la mitad. La base la deshace entera; las anteriores del mismo despliegue se quedan | Sí |
+| Entró, y solo **añade** (una tabla, una columna) | Sí |
+| Entró, y **exige más** (`NOT NULL`, `CHECK`, un índice único) | Arranca, pero puede fallar al guardar |
+| Entró, y **borró, renombró o cambió de tipo** algo que la de antes usa | **No** |
+| Tardaba más de 150 segundos y se cortó. La base la deshace | Sí, aunque puede quedarse esperando a que la base termine la orden que estaba a medias |
+
+De ahí salen tres reglas:
+
+- **Lo que se borra o se renombra va en dos despliegues.** Primero la versión que deja de usarlo;
+  en otro, la migración que lo quita. Juntos, si algo falla no hay a qué volver.
+- **Una migración que entró no se edita**, aunque su versión no se publicara: se corrige con otra.
+  Para saber cuáles entraron: `select version, success from flyway_schema_history order by
+  installed_rank desc limit 5;`.
+- **Una migración de más de 150 segundos no entra por el CI**: la corta y vuelve. Se lanza a mano
+  en la máquina, con más espera: `cd /opt/renaser && ESPERA=1200 ./desplegar.sh`.
 
 ## Qué corre de noche (no bloquea a nadie)
 
@@ -78,8 +122,9 @@ sts:AssumeRoleWithWebIdentity*, el `sub` real se lee en CloudTrail, buscando el 
 `AssumeRoleWithWebIdentity`, en vez de deducirlo.
 
 La imagen se sube con **dos etiquetas**: `latest`, que es la que despliega, y el SHA del
-commit. Esa segunda es la que permite volver atrás: sin ella «la versión anterior» no tiene
-nombre y revertir obliga a reconstruir desde el código.
+commit. Esa segunda es la que permite volver atrás **a mano**, por ejemplo cuando la versión nueva
+arranca pero trae un fallo: sin ella «la versión anterior» no tiene nombre y revertir obliga a
+reconstruir desde el código.
 
 ## Las variables de entorno de la aplicación
 
