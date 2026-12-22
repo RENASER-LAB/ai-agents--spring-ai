@@ -182,8 +182,38 @@ Desde tu máquina, construyes y subes la imagen (paso 3). Y en el servidor:
 cd /opt/renaser && ./desplegar.sh
 ```
 
-Baja la imagen, reinicia y **comprueba que contesta**. Si no contesta en 150 segundos, para y
-enseña los registros en vez de dejar el servicio caído sin que nadie se entere.
+Baja la imagen, reinicia y **comprueba que contesta**. Si no contesta en 150 segundos, **vuelve
+solo a la versión y la configuración de antes**, enseña el registro de la que falló y termina con
+error. Cómo se lee, y cuándo no puede volver, en
+[Si la versión nueva no arranca](../docs/CI-CD.md#si-la-versión-nueva-no-arranca).
+
+### Cambiar un archivo de esta carpeta
+
+**Fusionar no lo cambia en la máquina.** El CI solo manda `cd /opt/renaser && ./desplegar.sh`, y
+ahí hay una copia de estos archivos que se actualiza a mano. Para `desplegar.sh`, después de
+fusionar y desde la raíz del proyecto (en `PERFIL`, el nombre que tenga el perfil de AWS en tu
+máquina):
+
+```bash
+PERFIL=nando-nuevo
+MAQUINA=i-0451d14fb7bcc16f5
+git fetch origin
+GUION="$(git show origin/main:despliegue/desplegar.sh | base64 -w0)"
+
+ID=$(aws ssm send-command --region us-east-1 --profile "$PERFIL" \
+  --instance-ids "$MAQUINA" --document-name AWS-RunShellScript \
+  --parameters "commands=[\"set -e\",\"cd /opt/renaser\",\"echo $GUION | base64 -d > desplegar.nuevo\",\"chown ec2-user:ec2-user desplegar.nuevo\",\"chmod 755 desplegar.nuevo\",\"mv desplegar.nuevo desplegar.sh\",\"sha256sum desplegar.sh\"]" \
+  --query "Command.CommandId" --output text)
+
+aws ssm wait command-executed --region us-east-1 --profile "$PERFIL" \
+  --command-id "$ID" --instance-id "$MAQUINA"
+aws ssm get-command-invocation --region us-east-1 --profile "$PERFIL" \
+  --command-id "$ID" --instance-id "$MAQUINA" --query StandardOutputContent --output text
+git show origin/main:despliegue/desplegar.sh | sha256sum
+```
+
+Los dos números tienen que ser iguales. No reinicia nada: el guion nuevo se usa en el siguiente
+despliegue. Antes de subirlo se puede probar sin servidor con `bash despliegue/probar-desplegar.sh`.
 
 ---
 
@@ -213,8 +243,9 @@ propio la próxima mudanza no toca el frontend: solo se mueve el registro DNS.
 10, y hay que mirar cuántas quedan para las demás personas del equipo.
 
 **Las migraciones corren al arrancar.** Un despliegue con una migración nueva la aplica sobre
-la base de verdad. Si falla, la aplicación no arranca — que es lo correcto, pero conviene
-saber por qué se cayó.
+la base de verdad. Si falla, la aplicación no arranca y la máquina vuelve a la versión de antes,
+pero **la base no vuelve atrás**: una migración que borre algo que la de antes usa la deja sin
+poder arrancar. Ver [CI/CD](../docs/CI-CD.md#la-base-de-datos-no-vuelve-atrás).
 
 **Te van a escanear desde el primer minuto.** A los pocos minutos de levantarlo ya había bots
 probando `/trace.axd`, `/.vscode/sftp.json` y rutas de WordPress. Es normal en cualquier IP
