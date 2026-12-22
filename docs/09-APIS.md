@@ -246,6 +246,13 @@ equipo le dé más tiempo para la prueba deja `PRUEBA_MAS_TIEMPO`, sin transici�
 Todos llegan con postulación y vacante, así que cuentan en `avisosSinLeer` de su proceso y llevan
 a él. Una transición «sin avisar» no deja ninguno. No hay endpoint nuevo: es el mismo `GET /avisos`.
 
+**La contratación se comunica en el portal.** Al confirmar una transición a `CONTRATADO`
+con aviso, se registra el canal `POR_LA_CAMPANA`. Tras confirmar la transacción,
+si el postulante tiene activos los avisos del portal, `GET /avisos` incluye
+`CONTRATACION_CONFIRMADA` con el título «¡Te contrataron! · nombre del puesto»,
+`postulacionUuid` para abrir el resultado y `leidoEn` inicialmente nulo.
+Este aviso no genera otro correo. Las contrataciones anteriores conservan su historial.
+
 **Una vacante eliminada (`V60`) no existe para el portal.** No sale en `GET /vacantes`; su
 detalle y su `/consentimiento` responden 404, igual que `POST /postulaciones` sobre ella —también
 si el formulario se abrió antes, porque la vacante se bloquea en modo compartido mientras dura la

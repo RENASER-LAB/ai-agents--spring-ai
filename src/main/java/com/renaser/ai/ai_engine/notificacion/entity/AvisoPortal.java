@@ -66,8 +66,8 @@ public class AvisoPortal {
     public static final String RESPUESTA_RESENA_OCULTADA = "RESPUESTA_RESENA_OCULTADA";
 
     /*
-     * Los de las etapas (V70): la pareja de cada correo de la máquina de estados, con su mismo
-     * código. Cuelgan de la postulación y llevan a su proceso. Ver AvisoDeEtapaEnLaCampana.
+     * Los de las etapas llevan a la postulación. Cuando tienen correo, comparten su código.
+     * Ver AvisoDeEtapaEnLaCampana.
      */
 
     /** Le toca la prueba del puesto (o el cuestionario técnico). */
@@ -75,6 +75,9 @@ public class AvisoPortal {
 
     /** Le toca algo en otra etapa: su evaluación, la simulación, la validación, una evidencia. */
     public static final String POSTULACION_AVANZA = "POSTULACION_AVANZA";
+
+    /** La empresa confirmó la contratación. Solo se anuncia en el portal. */
+    public static final String CONTRATACION_CONFIRMADA = "CONTRATACION_CONFIRMADA";
 
     /** Su proceso terminó sin continuar. */
     public static final String POSTULACION_NO_CONTINUA = "POSTULACION_NO_CONTINUA";

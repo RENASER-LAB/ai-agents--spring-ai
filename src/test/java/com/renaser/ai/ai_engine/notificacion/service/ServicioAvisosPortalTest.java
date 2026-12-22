@@ -47,9 +47,12 @@ class ServicioAvisosPortalTest {
                 "Te toca la prueba del puesto", "Analista de Datos", 70L, 5L);
         AvisoPortal retirada = campana.publicar(1L, USUARIO, AvisoPortal.VACANTE_ELIMINADA,
                 "Se retiró la vacante", "No tienes que hacer nada", null, null);
+        AvisoPortal contratacion = campana.publicar(1L, USUARIO, AvisoPortal.CONTRATACION_CONFIRMADA,
+                "¡Te contrataron!", "Abre tu postulación", 70L, 5L);
 
         assertThat(publicado).isNull();
         assertThat(retirada).isNull();
+        assertThat(contratacion).isNull();
         verify(avisos, never()).save(any());
     }
 
