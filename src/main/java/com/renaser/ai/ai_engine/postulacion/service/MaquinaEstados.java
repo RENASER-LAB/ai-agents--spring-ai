@@ -8,6 +8,7 @@ import com.renaser.ai.ai_engine.postulacion.repository.PostulacionRepository;
 import com.renaser.ai.ai_engine.postulacion.repository.TransicionEstadoRepository;
 
 import com.renaser.ai.ai_engine.auditoria.service.ServicioAuditoria;
+import com.renaser.ai.ai_engine.notificacion.entity.AvisoPortal;
 import com.renaser.ai.ai_engine.notificacion.entity.PlantillaCorreoVacante;
 import com.renaser.ai.ai_engine.notificacion.repository.PlantillaCorreoVacanteRepository;
 import com.renaser.ai.ai_engine.notificacion.service.DireccionDelCandidato;
@@ -76,7 +77,8 @@ public class MaquinaEstados {
         /**
          * Sin correo porque lo cuenta la campana del portal.
          *
-         * <p>Es el cierre por vacante eliminada (V60): el correo se calla para no mandar un
+         * <p>Incluye la contratación y el cierre por vacante eliminada (V60). En este último
+         * caso el correo se calla para no mandar un
          * «tu postulación se cerró» genérico que no explica nada, y en su lugar sale un aviso
          * propio —{@code VACANTE_ELIMINADA}— con lo que de verdad pasó. Sin coletilla,
          * porque al candidato <b>sí</b> se le está contando; lo que de verdad llegó se sabe
@@ -308,7 +310,7 @@ public class MaquinaEstados {
     /**
      * Mover una postulación, con la opción de NO avisar al candidato.
      *
-     * <p>⚠️ <b>{@code avisar = false} solo silencia el correo.</b> Todo lo demás ocurre igual:
+     * <p><b>{@code avisar = false} silencia los avisos al candidato.</b> Todo lo demás ocurre igual:
      * el estado cambia, la transición se guarda y la auditoría se escribe. Es para los casos en
      * que el equipo ya habló con esa persona por otro lado y una carta automática de rechazo
      * llegaría después de la conversación, diciendo lo mismo peor.
@@ -337,8 +339,12 @@ public class MaquinaEstados {
     public void transicionar(Postulacion postulacion, String estadoNuevoCodigo,
                              ContextoUsuario quien, String motivo,
                              boolean esSistema, boolean esPorLote, String motivoCierre,
-                             AvisoDeLaTransicion aviso) {
-        boolean avisar = aviso == AvisoDeLaTransicion.CORREO;
+                             AvisoDeLaTransicion avisoSolicitado) {
+        // El resultado de contratación se anuncia en el portal y se registra con ese canal.
+        // Una transición silenciosa debe seguir siéndolo.
+        boolean contratacion = "CONTRATADO".equals(estadoNuevoCodigo);
+        AvisoDeLaTransicion aviso = contratacion && avisoSolicitado == AvisoDeLaTransicion.CORREO
+                ? AvisoDeLaTransicion.POR_LA_CAMPANA : avisoSolicitado;
         EstadoPostulacion nuevo = estados.findById(estadoNuevoCodigo)
                 .orElseThrow(() -> new IllegalArgumentException("No existe el estado " + estadoNuevoCodigo));
 
@@ -424,8 +430,13 @@ public class MaquinaEstados {
                 },
                 motivoGuardado);
 
-        if (avisar) {
+        if (aviso == AvisoDeLaTransicion.CORREO) {
             avisarAlCandidato(postulacion, nuevo, motivoCierre, transicion.getId());
+        } else if (contratacion && aviso == AvisoDeLaTransicion.POR_LA_CAMPANA && campana != null) {
+            vacantes.findByIdAndOrganizacionIdAndEliminadaEnIsNull(
+                            postulacion.getVacanteId(), postulacion.getOrganizacionId())
+                    .ifPresent(vacante -> campana.publicar(postulacion,
+                            AvisoPortal.CONTRATACION_CONFIRMADA, nuevo, vacante.getTitulo(), null));
         }
 
         // Un proceso que termina cierra su vínculo de WhatsApp (V73), avisando o sin avisar: los

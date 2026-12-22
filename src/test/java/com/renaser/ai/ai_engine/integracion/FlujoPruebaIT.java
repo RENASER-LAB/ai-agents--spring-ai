@@ -503,6 +503,11 @@ public class FlujoPruebaIT {
 
         conTokenGet("/api/v1/portal/postulaciones", tokenCandidato)
                 .andExpect(jsonPath("$[0].estado").value("CONTRATADO"));
+        conTokenGet("/api/v1/portal/avisos", tokenCandidato)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.avisos[0].tipo").value("CONTRATACION_CONFIRMADA"))
+                .andExpect(jsonPath("$.avisos[0].postulacionUuid").value(codigoPostulacion))
+                .andExpect(jsonPath("$.avisos[0].leidoEn").isEmpty());
 
         Map<String, Object> decision = jdbc.queryForMap(
                 "select semaforo, decidida_por_usuario_id from decision where postulacion_id = ?", postulacionId);

@@ -95,6 +95,19 @@ class AvisoDeEtapaEnLaCampanaTest {
     }
 
     @Test
+    @DisplayName("la contratación enlaza al proceso del postulante solo al confirmarse")
+    void contratacionConfirmada() {
+        TransactionSynchronizationManager.initSynchronization();
+        campana.publicar(postulacion, "CONTRATACION_CONFIRMADA", null, "Analista", null);
+
+        verifyNoInteractions(avisos);
+        TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+        verify(avisos).publicar(1L, 7L, "CONTRATACION_CONFIRMADA",
+                "¡Te contrataron! · Analista", "Abre tu postulación para ver los detalles de la contratación.",
+                5L, 9L);
+    }
+
+    @Test
     @DisplayName("un correo sin pareja no deja aviso")
     void sinPareja() {
         assertThat(AvisoDeEtapaEnLaCampana.para("POSTULACION_RECIBIDA", null, "Cajero", null)).isEmpty();

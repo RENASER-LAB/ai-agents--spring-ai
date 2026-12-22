@@ -116,6 +116,8 @@ class MaquinaEstadosCampanaTest {
                 "NO_CONTINUA", null, "NADIE", true)));
         when(estados.findById("CERRADA")).thenReturn(Optional.of(estado(
                 "CERRADA", null, "NADIE", true)));
+        when(estados.findById("CONTRATADO")).thenReturn(Optional.of(estado(
+                "CONTRATADO", null, "NADIE", true)));
     }
 
     private static EstadoPostulacion estado(String codigo, String etapa, String esperaA, boolean fin) {
@@ -179,6 +181,41 @@ class MaquinaEstadosCampanaTest {
         verify(correo).enviar(anyLong(), anyLong(), anyString(), eq("POSTULACION_NO_CONTINUA"), any());
         verify(campana).publicar(any(Postulacion.class), eq("POSTULACION_NO_CONTINUA"),
                 any(EstadoPostulacion.class), eq("Cajero"), isNull());
+    }
+
+    @Test
+    @DisplayName("la contratación deja un aviso de resultado y registra la campana como canal")
+    void laContratacionSeAnunciaEnLaCampana() {
+        when(vacantes.findByIdAndOrganizacionIdAndEliminadaEnIsNull(VACANTE, 1L)).thenReturn(Optional.of(
+                Vacante.builder().id(VACANTE).titulo("Analista").build()));
+        Postulacion p = postulacionEn("DECISION_POR_CONFIRMAR");
+
+        maquina.transicionar(p, "CONTRATADO", null, "Incorporación confirmada", false, false, null);
+
+        verify(campana).publicar(eq(p), eq("CONTRATACION_CONFIRMADA"),
+                any(EstadoPostulacion.class), eq("Analista"), isNull());
+        verifyNoInteractions(correo);
+        assertThat(transicionGuardada().getAvisoAlCandidato()).isEqualTo("POR_LA_CAMPANA");
+    }
+
+    @Test
+    @DisplayName("si la vacante no está disponible en su empresa, la campana no la anuncia")
+    void contratacionSinVacanteDeSuEmpresa() {
+        maquina.transicionar(postulacionEn("DECISION_POR_CONFIRMAR"), "CONTRATADO", null,
+                "Incorporación confirmada", false, false, null);
+
+        verify(vacantes).findByIdAndOrganizacionIdAndEliminadaEnIsNull(VACANTE, 1L);
+        verifyNoInteractions(correo, campana);
+    }
+
+    @Test
+    @DisplayName("una contratación explícitamente silenciosa no envía avisos")
+    void contratacionSinAvisar() {
+        maquina.transicionar(postulacionEn("DECISION_POR_CONFIRMAR"), "CONTRATADO", null,
+                "Ya hablamos con la persona", false, false, null, false);
+
+        verifyNoInteractions(correo, campana);
+        assertThat(transicionGuardada().getAvisoAlCandidato()).isEqualTo("NINGUNO");
     }
 
     @Test

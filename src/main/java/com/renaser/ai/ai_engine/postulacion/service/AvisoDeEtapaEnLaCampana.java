@@ -14,12 +14,10 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.util.Optional;
 
 /**
- * La otra mitad del correo de cada etapa: el aviso en la campana del portal (V70).
+ * Los avisos de etapa en la campana del portal.
  *
- * <p>Hasta la V70 la campana solo sabía de la vacante (sueldo, cambios, eliminación) y de las
- * reseñas; ningún cambio de etapa llegaba a ella. Ahora <b>recibe lo mismo que el correo, ni más
- * ni menos</b>: si la transición manda correo, deja aviso; si se movió «sin avisar», nada. El
- * aviso dice lo mismo en corto y lleva al proceso al pulsarlo.
+ * <p>La contratación tiene un aviso propio en el portal. Los demás avisos de etapa acompañan
+ * al correo. Todos llevan al proceso y respetan la opción de moverlo «sin avisar».
  *
  * <p>⚠️ <b>Se publica DESPUÉS de que la transición se confirme, y no dentro de ella.</b> Dos
  * razones, y la segunda es la que obliga:
@@ -46,10 +44,9 @@ public class AvisoDeEtapaEnLaCampana {
     }
 
     /**
-     * El aviso de la campana para el correo que toca, o vacío si ese correo no tiene pareja.
+     * El texto para la campana, o vacío si el código carece de aviso.
      *
-     * @param aviso   el código del correo que tocaba (no el texto propio de la vacante): es lo
-     *                que dice qué pasó
+     * @param aviso   el código de aviso del portal
      * @param nuevo   el estado al que entra
      * @param vacante el título de la vacante
      * @param plazo   lo que dice {@code {{plazo}}}, solo para la prueba
@@ -66,6 +63,9 @@ public class AvisoDeEtapaEnLaCampana {
             case AvisoPortal.POSTULACION_AVANZA -> Optional.of(new Texto(
                     teToca(nuevo) + deLaVacante,
                     "Tu proceso pasó a «" + nombreDe(nuevo) + "». Entra para ver qué te toca."));
+            case AvisoPortal.CONTRATACION_CONFIRMADA -> Optional.of(new Texto(
+                    "¡Te contrataron!" + deLaVacante,
+                    "Abre tu postulación para ver los detalles de la contratación."));
             case AvisoPortal.POSTULACION_NO_CONTINUA -> Optional.of(new Texto(
                     "Tu proceso" + paraLaVacante + " no continúa",
                     "Gracias por el tiempo que le dedicaste. En «Mis procesos» puedes ver hasta "
