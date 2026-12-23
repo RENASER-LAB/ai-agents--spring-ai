@@ -202,7 +202,11 @@ renaser:
       # En cualquiera de los dos, lo que hay que mirar es si Spring AI ya expone thinking.
       modelo-rapido: deepseek-chat
       # 4096 truncaba el envelope: V4 Pro razona y esos tokens cuentan como salida.
-      max-tokens: 16384
+      # 16384 tambien se quedo corto: del 01 al 22/12/2026, 48 de las 1.210 llamadas del
+      # EVALUADOR y del seguimiento gastaron todo razonando y no llegaron a escribir la
+      # respuesta. Es un techo, no un gasto: solo se paga lo que se usa. deepseek-flash
+      # admite hasta 384K, y con 32768 una llamada larga tarda unos dos minutos.
+      max-tokens: 32768
       max-intentos: 3
       # Cuanta libertad tiene el modelo al elegir cada palabra.
       #
