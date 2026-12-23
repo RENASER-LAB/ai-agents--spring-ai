@@ -35,6 +35,19 @@ arregla apuntando al `default`:
 DOCKER_HOST='npipe:////./pipe/docker_engine' ./mvnw verify
 ```
 
+### Las de integración corren de tres en tres
+
+Casi cada clase `*IT` levanta su propio Postgres y su propio RabbitMQ, y una detrás de otra
+se iba casi todo el tiempo en esperar. Ahora corren tres procesos a la vez, cada uno con sus
+contenedores y con la memoria limitada: juntos piden unos 6 GB. Si la máquina va justa:
+
+```bash
+./mvnw verify -Dit.procesos=1
+```
+
+**Al escribir una prueba de integración nueva**, no uses un puerto fijo, un contenedor con
+nombre ni un archivo compartido: otra clase puede estar corriendo en ese mismo momento.
+
 ### La que no corre sola
 
 `CalificacionIaRealIT` llama al proveedor de verdad y gasta saldo. Está apagada salvo que se
