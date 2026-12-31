@@ -431,4 +431,23 @@ public interface ColaCalificacionIa {
 
     /** Si hay un seguimiento de pendientes vivo (pendiente, en curso o esperando) para esa etapa. */
     boolean seguimientoPendientesVivo(Long postulacionId, String etapa);
+
+    // ==================== El informe general de la vacante (V101) ====================
+
+    /** El agente que explica las diferencias entre los postulantes comparados. No califica. */
+    String AGENTE_INFORME_GENERAL = "INFORME_GENERAL";
+
+    /**
+     * Encola la escritura de un informe general ya abierto. No cambia ninguna nota ni mueve a nadie.
+     *
+     * <p>El trabajo cuelga de su fila de {@code informe_general}, no de una postulación: es una sola
+     * llamada para todo el grupo.
+     *
+     * @return true si quedó en la cola (o EN_ESPERA por tope); false si ya había uno vivo o la IA
+     *         está apagada
+     */
+    boolean encolarInformeGeneral(Long organizacionId, Long informeGeneralId);
+
+    /** Cómo va la escritura de un informe general. */
+    Seguimiento comoVaElInformeGeneral(Long informeGeneralId);
 }

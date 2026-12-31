@@ -17,11 +17,12 @@ import com.renaser.ai.ai_engine.informe.service.CelularesDelVisor;
 import com.renaser.ai.ai_engine.informe.service.EtapaDelInforme;
 import com.renaser.ai.ai_engine.informe.service.FormatoDelInforme;
 import com.renaser.ai.ai_engine.informe.service.LoComunDelInforme;
+import com.renaser.ai.ai_engine.informe.service.OrdenDeLaVacante;
+import com.renaser.ai.ai_engine.informe.service.OrdenDeLaVacante.Orden;
+import com.renaser.ai.ai_engine.informe.service.OrdenDeLaVacante.Puesto;
 import com.renaser.ai.ai_engine.informe.service.PdfDelInforme;
 import com.renaser.ai.ai_engine.informe.service.ServicioInformes;
 import com.renaser.ai.ai_engine.perfilintegral.dto.DtosPerfilIntegral.FilaRanking;
-import com.renaser.ai.ai_engine.perfilintegral.dto.DtosPerfilIntegral.RankingVacante;
-import com.renaser.ai.ai_engine.perfilintegral.entity.NotaEtapa;
 import com.renaser.ai.ai_engine.perfilintegral.repository.NotaEtapaRepository;
 import com.renaser.ai.ai_engine.perfilintegral.service.ServicioPerfilIntegralPanel;
 import com.renaser.ai.ai_engine.postulacion.dto.DtosPostulacion.EnlaceArchivo;
@@ -38,18 +39,15 @@ import org.springframework.stereotype.Service;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -191,19 +189,19 @@ public class ServicioInformesImpl implements ServicioInformes {
         // Sin Prueba en el recorrido (V95) no hay nota de la prueba que enseñar ni su informe.
         List<EtapaDelInforme> existen = queExisten(suyas, vacanteId);
         for (int i = 0; i < orden.filas().size(); i++) {
-            Ordenado o = orden.filas().get(i);
+            Puesto o = orden.filas().get(i);
             FilaRanking f = o.fila();
-            // El orden ya se calculó con las tres notas; aquí solo se tapa la que no se puede ver.
+            // El orden ya se calculó con todas las notas; aquí solo se tapa la que no se puede ver.
             postulantes.add(new PostulanteDelVisor(f.postulacionId(), i + 1, f.candidato(),
                     f.grupoPrioridad(),
                     suyas.contains(EtapaDelInforme.CV) ? f.notaCurriculum() : null,
                     suyas.contains(EtapaDelInforme.EVALUACION) ? f.notaEtapa() : null,
-                    existen.contains(EtapaDelInforme.PRUEBA) ? o.notaPrueba() : null,
+                    existen.contains(EtapaDelInforme.PRUEBA) ? o.nota(ETAPA_PRUEBA) : null,
                     suyos.get(f.postulacionId()),
-                    veLasTres && o.tieneLasTres() ? o.combinada() : null));
+                    veLasTres ? o.combinada() : null));
         }
         return new VisorDeLaVacante(vacanteId, orden.ranking().vacante(), orden.ranking().puesto(),
-                postulantes, existen.stream().map(Enum::name).toList());
+                postulantes, existen.stream().map(Enum::name).toList(), orden.masAllaDeLaPrueba());
     }
 
     @Override
@@ -266,79 +264,9 @@ public class ServicioInformesImpl implements ServicioInformes {
 
     // ================================================================== el orden
 
-    /** Un postulante con lo que decide su lugar: la nota de la prueba y la combinada. */
-    private record Ordenado(FilaRanking fila, BigDecimal notaPrueba, BigDecimal combinada) {
-
-        /** CV, evaluación y prueba calificada, y una vacante con pesos para combinarlas. */
-        boolean tieneLasTres() {
-            return fila.notaCurriculum() != null && fila.notaEtapa() != null && notaPrueba != null
-                    && combinada != null;
-        }
-    }
-
-    private record Orden(RankingVacante ranking, List<Ordenado> filas) {
-    }
-
-    /**
-     * El orden del visor y de su .zip (spec la-ia-sabe-que-dia-es-hoy).
-     *
-     * <p><b>Arriba</b>, quienes tienen las tres notas —CV, evaluación y la prueba del puesto
-     * calificada—, de mayor a menor por el ponderado de lo ya rendido del RF-155; a igual
-     * ponderado, por la nota de la prueba y luego por la de la evaluación. <b>Debajo</b>, los
-     * demás en el orden del ranking. Una prueba empezada sin calificar no es tercera nota, y una
-     * vacante sin pesos de etapa no tiene ponderado: queda en el orden del ranking, como antes.
-     *
-     * <p>⚠️ <b>Se calcula con las tres notas aunque quien mira no pueda ver alguna</b>: el orden
-     * es el mismo para todos, y la nota que no se ve sale «–» en la lista.
-     */
+    /** El orden del visor y de su .zip, el mismo del informe general: ver {@link OrdenDeLaVacante}. */
     private Orden orden(ContextoUsuario quien, Long vacanteId) {
-        RankingVacante ranking = tandas.ranking(quien, vacanteId);
-        List<Long> ids = ranking.filas().stream().map(FilaRanking::postulacionId).toList();
-        if (ids.isEmpty()) {
-            return new Orden(ranking, List.of());
-        }
-        if (!tienePrueba(vacanteId)) {
-            return porLaNotaDelPerfil(ranking);
-        }
-        Map<Long, BigDecimal> pruebas = notasEtapa.findByPostulacionIdInAndEtapaCodigo(ids, "PRUEBA_PUESTO")
-                .stream()
-                .filter(n -> n.getPuntaje() != null)
-                .collect(Collectors.toMap(NotaEtapa::getPostulacionId, NotaEtapa::getPuntaje, (a, b) -> a));
-        Map<Long, BigDecimal> combinadas = tandas.ponderadosDeLoRendido(quien, vacanteId);
-        List<Ordenado> arriba = new ArrayList<>();
-        List<Ordenado> debajo = new ArrayList<>();
-        for (FilaRanking f : ranking.filas()) {
-            Ordenado o = new Ordenado(f, pruebas.get(f.postulacionId()),
-                    combinadas == null ? null : combinadas.get(f.postulacionId()));
-            (o.tieneLasTres() ? arriba : debajo).add(o);
-        }
-        // List.sort es estable: a igualdad completa se respeta el orden del ranking.
-        arriba.sort(Comparator.comparing(Ordenado::combinada, Comparator.reverseOrder())
-                .thenComparing(Ordenado::notaPrueba, Comparator.reverseOrder())
-                .thenComparing(o -> o.fila().notaEtapa(), Comparator.reverseOrder()));
-        List<Ordenado> todos = new ArrayList<>(arriba);
-        todos.addAll(debajo);
-        return new Orden(ranking, todos);
-    }
-
-    /**
-     * El orden de una vacante sin Prueba en su recorrido (V95): no hay nota combinada que valga,
-     * así que arriba van quienes tienen la nota del Perfil Integral, de mayor a menor —a igual
-     * nota, por la del CV—, y debajo los demás en el orden del ranking.
-     */
-    private static Orden porLaNotaDelPerfil(RankingVacante ranking) {
-        List<Ordenado> arriba = new ArrayList<>();
-        List<Ordenado> debajo = new ArrayList<>();
-        for (FilaRanking f : ranking.filas()) {
-            Ordenado o = new Ordenado(f, null, null);
-            (f.notaEtapa() != null ? arriba : debajo).add(o);
-        }
-        arriba.sort(Comparator.comparing((Ordenado o) -> o.fila().notaEtapa(), Comparator.reverseOrder())
-                .thenComparing(o -> o.fila().notaCurriculum(),
-                        Comparator.nullsLast(Comparator.reverseOrder())));
-        List<Ordenado> todos = new ArrayList<>(arriba);
-        todos.addAll(debajo);
-        return new Orden(ranking, todos);
+        return new OrdenDeLaVacante(tandas, notasEtapa, recorridos).de(quien, vacanteId);
     }
 
     // ================================================================== permisos

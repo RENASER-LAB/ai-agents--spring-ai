@@ -34,6 +34,9 @@ public interface EjecucionIaRepository extends JpaRepository<EjecucionIa, Long> 
      */
     java.util.Optional<EjecucionIa> findFirstByTrabajoIaIdAndEsExitosaFalseOrderByIdDesc(Long trabajoIaId);
 
+    /** La última llamada de un trabajo que salió bien: su respuesta sirve si lo que falló vino después. */
+    java.util.Optional<EjecucionIa> findFirstByTrabajoIaIdAndEsExitosaTrueOrderByIdDesc(Long trabajoIaId);
+
     /**
      * Cuáles de estas ejecuciones llevan un texto en su envío. Solo devuelve los ids: el envío
      * entero es largo y aquí no se lee. Lo usa la recalificación del CV para saber quién se

@@ -105,6 +105,7 @@ verdad de las nuevas y conviene saber dónde vive:
 | Que la guía de calificación no pueda mandar sobre la rúbrica | `AgentePruebaPuestoGuiaHostilTest` |
 | Corregir una vacante (19/09): qué cambió, quién sigue en carrera, un solo aviso sin correo, el alcance del rol y el sueldo por sus dos puertas | `CambiosDeLaVacanteTest` · `PostulacionesEnCarreraTest` · `EditarVacanteTest` · `FlujoRemuneracionIT` |
 | El Excel del ranking (26/09): las columnas de la prueba vigente, las notas de otra versión en la justificación, la descarga que sigue si la rúbrica no se lee y la altura de la cabecera. La vacante con dos versiones se siembra por SQL, porque la API ya no deja fabricarla | `ServicioExcelRankingImplTest` · `LineasDeRotuloTest` · `FlujoExcelDelRankingIT` |
+| El informe general (V101, 31/12): a quiénes compara y en qué orden, qué textos de la IA se tiran, que solo se guarde lo que la segunda llamada aprueba, que un reintento no pague dos veces la primera, qué se tapa en los PDF, los permisos, el aviso de lo que cambió y el borrado de datos. **La IA va siempre simulada**: comprueban el mecanismo, no lo que escribe la de verdad | `FlujoInformeGeneralIT` · `ServicioInformeGeneralImplTest` · `AgenteInformeGeneralTest` · `ColaInformeGeneralTest` · `OrdenDeLaVacanteTest` · las de `informe/service/general/` |
 
 ⚠️ **Uno de esos tests está saltado a propósito y señala un defecto abierto**: el método
 `elCambioInesperadoCabeDentroDelReloj` de `RelojDeLaEtapaTecnicaQaTest`. La clase **no** está

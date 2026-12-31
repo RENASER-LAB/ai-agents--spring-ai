@@ -3,8 +3,8 @@
 Cómo funciona la parte en la que la IA lee el currículum, califica las respuestas abiertas y
 arma el Perfil de Talento. Al final están también los dos agentes de las etapas siguientes:
 el que califica la prueba del puesto y el que prepara la conversación final; y los que no
-califican a nadie, entre ellos el redactor de los informes por etapa y el seguimiento de
-pendientes entre etapas.
+califican a nadie, entre ellos el redactor de los informes por etapa, el seguimiento de
+pendientes entre etapas y el que compara a los primeros de una vacante.
 
 ---
 
@@ -857,6 +857,65 @@ su instrucción desde el panel, sin desplegar. Para medirlo está `scripts/proba
   por duda el estado esperado y el que dio la IA, con su cita y su explicación, y cuántos coinciden;
 - cuesta unas doce llamadas del seguimiento por pasada, y `--ayuda` explica cómo correrlo.
 
+### El informe general de la vacante (`V101`)
+
+El informe general compara a los 5 primeros de una vacante, o a quienes se elijan. **Las notas, el
+orden y las diferencias los calcula el sistema.** La IA (`INFORME_GENERAL`) solo escribe la
+explicación: por qué va primero el primero, qué separa a cada uno del siguiente, quién encaja mejor
+según lo que más importe y qué preguntarles en la entrevista. No pone notas, no cambia el orden y no
+dice a quién contratar. Qué enseña y con qué permisos, en [Las APIs](09-APIS.md), «El informe general
+de la vacante».
+
+**Solo corre cuando alguien pulsa «Generar informe».** Abrir la página, cambiar de personas o que
+llegue una nota nueva no la usa.
+
+Cada generación son **dos llamadas para todo el grupo**, las dos con el modelo que razona:
+
+1. **La primera escribe.** Recibe el orden, las notas por criterio con su explicación, la
+   experiencia, las dudas y riesgos y las respuestas a las preguntas en común. **Los nombres, los
+   correos y los celulares de la ficha no viajan**: cada persona va como «Postulante A», «Postulante
+   B»…, y se tapan también donde aparecen dentro de un texto, sin importar mayúsculas ni tildes. La
+   pretensión declarada tampoco viaja. Lo que escribió el candidato va envuelto como contenido de
+   otro, igual que con el redactor. Y cada dato lleva una clave: el texto tiene que decir en cuáles
+   se apoya.
+2. **El sistema aplica sus reglas.** Tira un texto si:
+   - no dice en qué dato se apoya, o cita uno que no existe o es de otra persona;
+   - trae una cifra que no está en los datos, en números o en letras, o un nombre que no conoce;
+   - contradice el orden de las notas;
+   - recomienda contratar o descartar a alguien;
+   - habla de la edad, el sexo, la pareja, los hijos o la nacionalidad;
+   - viene vacío, cortado o demasiado largo.
+3. **La segunda revisa lo que quedó.** De cada texto contesta tres preguntas: si contradice el orden,
+   si recomienda o descarta a alguien y si usa un dato personal. **Solo se guarda lo que aprueba
+   expresamente**, con un «no» en las tres. Un «sí», un «duda» o un texto que no contestó no pasan.
+4. **Donde no hay texto aprobado sale una frase hecha con los datos**, por ejemplo cuántos puntos
+   separan a dos personas. Solo «Según lo que más te importe» no tiene esa frase: si no quedan al
+   menos dos prioridades aprobadas, ese bloque no sale. Cuántos textos se tiraron queda guardado.
+
+**Si falla la segunda llamada, no se guarda nada.** El trabajo se reintenta y vuelve a hacer **solo
+la revisión**: la primera ya está pagada y se aprovecha. Si la revisión contesta pero no aprueba
+ningún texto, tampoco se guarda nada, y el reintento escribe de nuevo. Cuando se acaban los
+reintentos, la página dice que no se pudo, la comparación con datos sigue entera y se puede volver a
+generar.
+
+**Cuánto vale lo escrito.** Sirve para esas personas, ese orden, esas notas y esos pesos. Pedirlo otra
+vez sin que nada cambie devuelve lo que ya hay, sin gastar. Si algo cambia, la página dice qué cambió y
+los textos siguen siendo los de antes hasta que alguien pulse «Volver a generar». Cuenta contra el
+tope mensual de la empresa, como todo lo demás.
+
+Su instrucción vive en `instruccion_ia`, global y editable desde el panel. El formato de las dos
+llamadas y **lo que mira la segunda van en código**: editar la instrucción no quita la revisión.
+
+⚠️ **Límites conocidos.** La segunda revisión también es una IA: puede dejar pasar una frase indirecta
+que recomiende a alguien, o tirar un texto que estaba bien. Y el sistema no reconoce todas las formas
+de preguntar por el sueldo, así que una respuesta escrita con otras palabras puede llegar a la IA y al
+PDF. Están en [Defectos conocidos](DEFECTOS-CONOCIDOS.md), n.º 23 y 25.
+
+⚠️ **Todavía no se ha probado con la IA de verdad.** Las pruebas automáticas y el QA simulan sus
+respuestas: comprueban el mecanismo, no el criterio. **Antes de usarlo en casos reales** hay que
+pasarle las frases que se colaron en el QA y al menos 5 vacantes con gente calificada, y que Talento
+lea los textos. Está en [Estado del proyecto](ESTADO-DEL-PROYECTO.md), «Lo que falta y no es código».
+
 ## Cuándo arranca sola, y cuándo la pide una persona
 
 Cada vacante lleva un interruptor —**«calificar y avanzar sola»**, apagado de fábrica— que
@@ -890,7 +949,8 @@ queda en «calificando» y no se encola nada — tampoco los dos agentes de las 
 gastar reintentos. En las preguntas propias, apagada la IA, corregir la guía cuando ya hay
 candidatos calificados no se guarda, y las recomendaciones y los reintentos de recalificación contestan el motivo sin
 encolar nada. Tampoco se encolan el redactor del informe ni el seguimiento de pendientes: los
-informes salen igual, con las explicaciones completas de la IA y las dudas del CV sin estado. Y el comando de recalificación de los afectados por la fecha no
+informes salen igual, con las explicaciones completas de la IA y las dudas del CV sin estado. El
+informe general enseña su comparación con datos y, al pedir los textos, contesta el motivo. Y el comando de recalificación de los afectados por la fecha no
 encola a nadie: cada persona sale como no encolada, con el motivo.
 
 ---

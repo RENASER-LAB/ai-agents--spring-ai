@@ -202,9 +202,9 @@ public final class DtosInforme {
      * @param puesto  su lugar en ESTA lista, de 1 en adelante (no el del ranking)
      * @param celular   el de su cuenta o, si no tiene, el del CV; nulo si no hay ninguno o si la
      *                  persona está anonimizada. Lo ve quien puede abrir el visor y nunca va en un PDF
-     * @param ponderado el ponderado de lo rendido que decide su lugar en la lista, sobre 100. Nulo
-     *                  si no tiene las tres notas (va debajo, en el orden del ranking) o si quien
-     *                  mira no puede ver alguna de las tres: el ponderado las delataría
+     * @param ponderado la nota ponderada que decide su lugar en la lista, sobre 100. Nula si le
+     *                  faltan notas que combinar (va debajo) o si quien mira no puede ver alguna de
+     *                  las tres: el ponderado las delataría
      */
     public record PostulanteDelVisor(Long postulacionId, int puesto, String candidato,
                                      String grupo, BigDecimal notaCv,
@@ -226,12 +226,15 @@ public final class DtosInforme {
     /**
      * La lista del visor y qué etapas puede ver quien pregunta.
      *
-     * <p>Arriba quienes tienen las tres notas (CV, evaluación y prueba calificada), de mayor a
-     * menor por el ponderado de lo ya rendido (RF-155); debajo los demás, en el orden del
-     * ranking. El orden no depende de qué notas puede ver quien mira.
+     * <p>En el orden de {@code OrdenDeLaVacante}, el mismo del informe general. No depende de qué
+     * notas puede ver quien mira.
+     *
+     * @param masAllaDeLaPrueba si alguien ya tiene nota en Simulación o Validación: entonces ordena
+     *                          la ponderada de todas las etapas también en una vacante sin prueba
      */
     public record VisorDeLaVacante(Long vacanteId, String vacante, String puesto,
-                                   List<PostulanteDelVisor> postulantes, List<String> etapas) {
+                                   List<PostulanteDelVisor> postulantes, List<String> etapas,
+                                   boolean masAllaDeLaPrueba) {
     }
 
     /**

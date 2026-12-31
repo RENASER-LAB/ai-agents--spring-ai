@@ -142,6 +142,7 @@ class ServicioPerfilIntegralPanelImplTest {
     @Mock private com.renaser.ai.ai_engine.pesos.repository.PesoEtapaRepository pesosEtapa;
     @Mock private com.renaser.ai.ai_engine.resena.service.LectorDeResenas lectorResenas;
     @Mock private com.renaser.ai.ai_engine.perfilintegral.repository.VersionBancoRepository versionesBanco;
+    @Mock private com.renaser.ai.ai_engine.vacante.service.RecorridoDeLaVacante recorridos;
 
     @InjectMocks
     private ServicioPerfilIntegralPanelImpl servicio;
@@ -320,6 +321,22 @@ class ServicioPerfilIntegralPanelImplTest {
         notaDeLaPrueba(1L, "73");
 
         assertThat(servicio.ponderadosDeLoRendido(quien, VACANTE)).isEmpty();
+    }
+
+    /** El orden único (V101): los pesos van en el orden del recorrido y solo los de sus etapas. */
+    @Test
+    void losPesosDeLasEtapasVanEnElOrdenDelRecorrido() {
+        pesosDeEtapa("SIMULACION", "20", "PRUEBA_PUESTO", "40", "PERFIL_INTEGRAL", "40", "VALIDACION", "10",
+                "DECISION", "0");
+        when(recorridos.de(VACANTE)).thenReturn(List.of("PERFIL_INTEGRAL", "PRUEBA_PUESTO", "SIMULACION", "DECISION"));
+
+        assertThat(servicio.pesosDeLasEtapas(quien, VACANTE)).containsExactly(
+                Map.entry("PERFIL_INTEGRAL", new BigDecimal("40")), Map.entry("PRUEBA_PUESTO", new BigDecimal("40")),
+                Map.entry("SIMULACION", new BigDecimal("20")));
+
+        when(alcanceVacante.laVacanteVisible(any(), eq(VACANTE), anyString()))
+                .thenReturn(Vacante.builder().id(VACANTE).organizacionId(ORGANIZACION).build());
+        assertThat(servicio.pesosDeLasEtapas(quien, VACANTE)).isEmpty();
     }
 
     /**

@@ -20,6 +20,7 @@ import org.springframework.stereotype.Service;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Instant;
+import java.util.Optional;
 
 /** Ver {@link EjecutorAgenteIa}. */
 @Service
@@ -105,6 +106,13 @@ public class EjecutorAgenteIaImpl implements EjecutorAgenteIa {
                     trabajo.getId(), mensaje(e));
             throw e;
         }
+    }
+
+    @Override
+    public <T> Optional<Ejecutado<T>> yaRespondido(TrabajoIa trabajo, String objetivo, Class<T> tipo) {
+        return ejecuciones.findFirstByTrabajoIaIdAndEsExitosaTrueOrderByIdDesc(trabajo.getId())
+                .filter(e -> objetivo.equals(e.getObjetivo()))
+                .map(e -> new Ejecutado<>(e.getId(), leer(e.getRespuesta(), tipo)));
     }
 
     /**

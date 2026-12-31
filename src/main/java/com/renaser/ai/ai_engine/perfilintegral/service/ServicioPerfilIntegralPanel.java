@@ -122,6 +122,13 @@ public interface ServicioPerfilIntegralPanel {
     java.util.Map<Long, java.math.BigDecimal> ponderadosDeLoRendido(ContextoUsuario quien, Long vacanteId);
 
     /**
+     * Cuánto pesa cada etapa del recorrido de la vacante, en su orden y tal como está en su versión
+     * de pesos, sin repartir. Solo salen las que pesan algo: la Decisión no, ni una etapa que la
+     * versión no tiene. Vacío si la vacante no tiene pesos de etapa.
+     */
+    java.util.Map<String, java.math.BigDecimal> pesosDeLasEtapas(ContextoUsuario quien, Long vacanteId);
+
+    /**
      * La rúbrica de la prueba que la vacante tiene puesta HOY, en el orden en que se
      * escribió.
      *

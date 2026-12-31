@@ -1,0 +1,9 @@
+.dos { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+.falta { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
+.falta small { font-size: 13px; color: var(--tinta2); }
+.nuevo { text-transform: uppercase; }
+.tabla { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--regla); font-size: 15px; }
+.tabla th, .tabla td { padding: 14px 16px; text-align: right; border-top: 1px solid var(--regla); font-variant-numeric: tabular-nums; }
+.tabla th { font-size: 13px; font-weight: 400; color: var(--tinta3); border: 0; }
+.tabla th:first-child, .tabla td:first-child { text-align: left; }
+@media (max-width: 760px) { .falta { align-items: flex-start; } .tabla { display: block; overflow-x: auto; } .tabla th, .tabla td { padding: 12px 8px; } }

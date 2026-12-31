@@ -204,6 +204,13 @@ El responsable del área, o Dirección. Nunca la máquina. Puede decir cinco cos
 - **Falta información**: se busca, en vez de suponer que la persona falla.
 - **No es para esta vacante, pero interesa para otra.**
 
+Antes de decidir se puede **comparar a los cinco primeros de la vacante**, o a las personas que se
+elijan, en una sola página: sus notas, su experiencia, sus riesgos y lo que respondieron a las mismas
+preguntas. Si alguien lo pide, la inteligencia artificial escribe en qué se diferencian y qué
+preguntarles en la entrevista, **sin saber cómo se llaman**. No cambia ninguna nota ni dice a quién
+contratar, y todo se puede bajar en PDF. Está construido desde el 31/12/2026, y falta probarlo con la
+inteligencia artificial de verdad antes de usarlo en casos reales.
+
 ### 12 · Todo queda guardado
 
 Quién decidió, cuándo, por qué, y con qué versión de las reglas se calculó. También todo lo que

@@ -940,8 +940,16 @@ rendido** del RF-155; a igual ponderado, por la nota de la prueba, luego por la 
 luego por el ranking. Debajo, los demás, en el orden del ranking de siempre. Una prueba empezada y
 sin calificar no cuenta como tercera nota, y una vacante sin pesos de etapa no tiene ponderado: su
 lista queda en el orden del ranking. **El orden no depende de los permisos de quien mira**: se
-calcula con las tres notas aunque alguna le salga nula. La cifra del ponderado no viaja: la lista
-sigue con CV, evaluación y prueba. El ranking de las pestañas y su Excel no cambian.
+calcula con las tres notas aunque alguna le salga nula. La cifra viaja en `ponderado`, y solo para
+quien puede ver las tres notas. El ranking de las pestañas y su Excel no cambian.
+
+⚠️ **Ese orden cambia cuando alguien de la vacante ya tiene nota de Simulación o de Validación
+(`V101`)**, y es el mismo que usa el informe general, más abajo. Entonces va primero **quien tiene
+más etapas calificadas**; a igual número, la nota ponderada más alta; a igual ponderada, la nota de
+la etapa más avanzada, luego la de la anterior y, al final, la del CV. Solo cuentan las etapas que
+pesan en la vacante, y el peso de las que a alguien le faltan se reparte entre las que tiene. La
+lista lo dice en `masAllaDeLaPrueba`. En las vacantes donde nadie llegó a esas etapas, queda como
+estaba.
 
 **El celular del visor (17/11/2026).** `celular` trae `{texto, llamar, whatsapp}`: el de la cuenta
 de la persona o, si no tiene, el que la IA leyó de su CV. Un celular peruano de 9 cifras que
@@ -1071,6 +1079,63 @@ la pregunta para la entrevista, y basta `ver_perfil_integral`; en el ranking, la
 piden `abrir_ficha_candidato`. Con los roles sembrados no cambia nada, porque los mismos roles
 tienen los dos permisos; un rol a medida con solo el primero las leería en el informe. Esas líneas
 **no se le mandan al redactor**: de los agentes, solo `BUSQUEDA_CV` las ve.
+
+### El informe general de la vacante (`V101`)
+
+Compara en una sola página a **los 5 primeros de la vacante**, o a las personas que se elijan, de 2
+a 5. La comparación la arma el sistema con las notas y respuestas que ya hay; los textos que la
+explican los escribe la IA, y **solo cuando alguien pulsa el botón**. No pone notas, no cambia el
+orden y no dice a quién contratar. Está en Swagger bajo «Panel · Informe general».
+
+| Método y ruta | Qué hace |
+|---|---|
+| GET `/vacantes/{id}/informe-general/entrada` | Lo que necesita el botón: `{puedeVerlo, calificados}`. Basta `ver_embudo`; a quien le falta alguno de los cuatro permisos le llega `false` y 0 |
+| GET `/vacantes/{id}/informe-general?personas=11,12` | La comparación de hoy, con los textos si ya se escribieron y con lo que cambió desde entonces. Sin `personas`, los 5 primeros. **No usa la IA ni guarda nada.** Una persona que no está entre los calificados, o menos de 2 o más de 5: 400. Con menos de dos calificados en la vacante: 409 |
+| POST `/vacantes/{id}/informe-general` | Pide los textos. El cuerpo, opcional, es `{personas: [11, 12]}`. **No espera**: responde con `estado: ESCRIBIENDO` y el panel vuelve a preguntar. Con las mismas personas y los mismos datos devuelve los textos que ya hay, sin gastar; si en la vacante ya se está escribiendo uno, aunque sea de otras personas, devuelve ese. Con la IA apagada, la empresa suspendida o sin cupo, 409 con el motivo |
+| GET `/vacantes/{id}/informe-general/pdf?contenido=completo` | El PDF, armado en el momento: `completo` (por defecto) o `comparacion`; otro valor, 400. Admite `personas`. Sin textos escritos, 409. Se llama «Informe general - Vacante - 2026-12-31.pdf» |
+
+**Los permisos.** No hay ninguno nuevo. Para ver la página, generar o bajar el PDF hacen falta **los
+cuatro** que ya protegen esos datos: `ver_embudo`, `ver_perfil_integral`, `ver_respuestas_evaluacion`
+y `abrir_ficha_candidato`. Sin alguno, 403; una vacante ajena o fuera del alcance, 404.
+
+**Quiénes entran.** Quien tiene alguna nota y sigue en el proceso: no entran los que están en
+`NO_CONTINUA` o `CERRADA`, y un contratado sí. El orden es el del visor de informes, y cada persona
+conserva **su lugar real** aunque se la elija a mano: la séptima sale como 7.ª.
+
+**Qué se compara.** Las notas de cada etapa del recorrido, la experiencia, lo más fuerte y lo más
+riesgoso, los requisitos que no cumple, los criterios —arriba, donde más se diferencian— y hasta tres
+preguntas abiertas que respondieron todos los que llegaron a esa etapa. Dos criterios van en la misma
+fila solo si son el mismo y de la misma versión; si no, se dice «Otra versión». Una nota que falta
+es «Aún sin nota», nunca un 0, y entre dos personas a 3 puntos o menos se dice que casi empatan.
+
+**Si algo cambia después de escribir**, `cambios` lo dice en frases —otra nota, otro orden, otros
+pesos, alguien que ya no continúa— y los textos siguen siendo los de antes hasta que alguien vuelva a
+generar. Nada se reescribe solo.
+
+**Los estados.** `SIN_GENERAR`, `ESCRIBIENDO`, `GENERADO` y `ERROR`, este con su `motivo`. Si la IA
+falla, la comparación con datos sigue saliendo entera y se puede volver a pedir.
+
+**Los dos PDF.** Son A4 y se recorren con enlaces: un índice en la primera hoja, una barra arriba en
+las demás, marcadores a un lado y enlaces en los nombres y las notas.
+
+- **`comparacion`**: las hojas de la comparación, apaisadas.
+- **`completo`**: lo mismo y, detrás, un capítulo por persona con su resumen y los informes de sus
+  etapas, con preguntas y respuestas. Como el visor, le pide al redactor los textos por etapa que
+  falten, y eso **puede gastar IA**.
+
+Las dos llevan la fecha, «Desactualizado» si algo cambió y la frase «Este informe compara y explica.
+La decisión la toma una persona.».
+
+⚠️ **Qué no sale en estos PDF.** El celular y el correo se tapan en todo el texto —`[celular]`,
+`[correo]`—, y un enlace que los lleve en su dirección no se pone. La pretensión declarada tampoco
+sale: en la página la ve solo quien ya podía verla en el ranking, y en el completo, donde alguien
+respondió cuánto pide ganar, va «Lo que pide ganar no se muestra en este archivo.». El enlace de 8
+horas al currículum sigue igual, con `descargar_entregables`. **Los informes por etapa sueltos y el
+visor no cambian**: ahí esas respuestas siguen saliendo. Lo que ese filtro no alcanza está en
+[Defectos conocidos](DEFECTOS-CONOCIDOS.md), n.º 23 y 24.
+
+Quién escribe los textos y cómo se comprueban, en [Calificación con IA](CALIFICACION-CON-IA.md), «El
+informe general de la vacante».
 
 ### La prueba del puesto (hito 3)
 
@@ -1433,7 +1498,7 @@ a la otra.
 
 | Método y ruta | Qué hace | Permiso |
 |---|---|---|
-| GET `/agentes-ia` | El catálogo de agentes: cuáles existen y cuáles tienen clase (hoy seis de diez) | `editar_instrucciones_ia` |
+| GET `/agentes-ia` | El catálogo de agentes: cuáles existen y cuáles tienen clase | `editar_instrucciones_ia` |
 | GET `/agentes-ia/instrucciones?agenteCodigo=` | Las instrucciones de un agente con su historia de versiones. Sin `agenteCodigo`, **400** con el nombre del parámetro (hasta el 13/10/2026 respondía 500) | `editar_instrucciones_ia` |
 | POST `/agentes-ia/instrucciones` · POST `…/{id}/publicacion` | Escribir una versión nueva de la instrucción de un agente, y publicarla. Publicada, es la que usa la siguiente calificación | `editar_instrucciones_ia` |
 
@@ -1446,9 +1511,11 @@ vacante (`V66`): su guía vive en su versión, y la instrucción del `EVALUADOR`
 nuevo por la `V66`— vale para sus tres escalas: 0–4, puntos de cada pregunta y criterios vistos.
 Igual con «Qué buscar en el CV» (`V80`): la instrucción de `BUSQUEDA_CV` es global y editable
 aquí, y las líneas de cada vacante viajan en los datos de cada llamada, envueltas como texto de la
-empresa. Y con la del redactor del informe (`REDACTOR_INFORME`, `V84`) y la del seguimiento de
-pendientes (`SEGUIMIENTO_PENDIENTES`, `V94`): globales y editables aquí; lo de cada etapa les llega
-en los datos de cada llamada, y el formato exacto del JSON va en código.
+empresa. Y con la del redactor del informe (`REDACTOR_INFORME`, `V84`), la del seguimiento de
+pendientes (`SEGUIMIENTO_PENDIENTES`, `V94`) y la del informe general (`INFORME_GENERAL`, `V101`):
+globales y editables aquí; lo de cada etapa o cada grupo les llega en los datos de cada llamada, y el
+formato exacto del JSON va en código. La del informe general es la de quien escribe: **lo que mira la
+segunda llamada, la que revisa, va en código y no se puede quitar desde aquí**.
 
 **La fecha de hoy y la regla de los datos personales no se editan aquí** (17/11/2026). Las añade el
 ejecutor común a cada llamada, entre la instrucción y el formato, igual para todos los agentes, y
