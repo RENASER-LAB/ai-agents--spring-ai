@@ -42,6 +42,9 @@ public final class TipografiaPdf {
     /** El grosor del trazo que simula el peso medio, en fracción del tamaño de la letra. */
     static final float TRAZO_MEDIO = 0.035f;
 
+    /** Lo que sube la letra sobre la línea base, en fracción de su tamaño. */
+    static final float ASCENSO = 0.8f;
+
     private final Cara texto;
     private final Cara textoExt;
     private final Cara voz;
@@ -118,7 +121,7 @@ public final class TipografiaPdf {
 
     /** Lo que sube la letra sobre la línea base, para colocar un renglón por su borde de arriba. */
     public float ascenso(EstiloPdf estilo) {
-        return estilo.tamano() * 0.8f;
+        return estilo.tamano() * ASCENSO;
     }
 
     /**

@@ -153,7 +153,7 @@ public final class RedaccionDelInforme {
     }
 
     /** El resumen SHA-256 de un texto, en hexadecimal: la huella de unos datos. */
-    static String sha256(String texto) {
+    public static String sha256(String texto) {
         try {
             byte[] resumen = MessageDigest.getInstance("SHA-256")
                     .digest(texto.getBytes(StandardCharsets.UTF_8));
@@ -270,7 +270,7 @@ public final class RedaccionDelInforme {
      * Lo mismo, y en los datos se guardan además los trozos de una cifra con separadores: si la
      * respuesta dice «S/ 31 400», una línea que diga «400» tampoco inventa nada.
      */
-    static Set<String> cifras(String texto, boolean conTrozos) {
+    public static Set<String> cifras(String texto, boolean conTrozos) {
         Set<String> salida = new HashSet<>();
         if (texto == null) {
             return salida;
@@ -373,7 +373,7 @@ public final class RedaccionDelInforme {
      * Una palabra con mayúscula que no abre frase y que no está en los datos: un nombre de persona,
      * de empresa o de lugar que la IA se inventó.
      */
-    static boolean traeUnNombreInventado(String linea, String datosEnMinusculas) {
+    public static boolean traeUnNombreInventado(String linea, String datosEnMinusculas) {
         boolean abreFrase = true;
         StringBuilder palabra = new StringBuilder();
         boolean palabraAbreFrase = true;

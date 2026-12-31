@@ -1469,8 +1469,10 @@ nadie de estado. Si falta cualquiera de las dos notas, no hay cifra —media cue
 cuenta—. Va también al Excel del ranking de esa pestaña, como **«Nota Combinada /100»**, con las
 dos notas que la componen en sus propias columnas. Desde el 17/11/2026 **ordena además el visor de
 informes y el `.zip` de la vacante**: arriba quienes tienen las tres notas, de mayor a menor por
-este ponderado, y debajo los demás en el orden del ranking; la cifra no se enseña ahí. Ver [Las
-APIs](09-APIS.md), «Los informes por etapa».
+este ponderado, y debajo los demás en el orden del ranking; la cifra la ve ahí quien puede ver las
+tres notas. Desde la `V101`, en las vacantes donde alguien ya tiene nota de Simulación o de
+Validación va primero quien tiene más etapas calificadas. Ver [Las APIs](09-APIS.md), «Los informes
+por etapa».
 
 ---
 

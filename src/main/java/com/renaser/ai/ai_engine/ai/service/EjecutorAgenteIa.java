@@ -2,6 +2,8 @@ package com.renaser.ai.ai_engine.ai.service;
 
 import com.renaser.ai.ai_engine.ai.model.TrabajoIa;
 
+import java.util.Optional;
+
 /**
  * Una llamada al modelo, con su bitácora.
  *
@@ -38,6 +40,18 @@ public interface EjecutorAgenteIa {
      */
     <T> Ejecutado<T> ejecutar(TrabajoIa trabajo, String objetivo, String formato,
                               Object insumo, Class<T> tipo, boolean razona);
+
+    /**
+     * La respuesta que ya dio una llamada anterior de <b>este mismo trabajo</b>, para no volver a
+     * pagarla: la usa quien hace dos llamadas seguidas cuando la que falló fue la segunda y el
+     * trabajo se reintenta.
+     *
+     * <p>Vacío si la última llamada del trabajo que salió bien no fue la de ese objetivo: o no se
+     * hizo, o ya se usó y hay que preguntar de nuevo.
+     *
+     * @param objetivo el mismo con el que se hizo la llamada
+     */
+    <T> Optional<Ejecutado<T>> yaRespondido(TrabajoIa trabajo, String objetivo, Class<T> tipo);
 
     /** El resultado leído, y el id de la fila de bitácora con que hay que sellarlo. */
     record Ejecutado<T>(Long ejecucionIaId, T resultado) {

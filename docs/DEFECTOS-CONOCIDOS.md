@@ -14,7 +14,7 @@ haría falta para arreglarlo**. Sin lo tercero, una lista así solo sirve para p
 **Los números no se corren ni se reutilizan.** Otros documentos citan las entradas por su número,
 así que la que se cierra deja su hueco.
 
-Última revisión: **18/11/2026**.
+Última revisión: **31/12/2026**.
 
 ---
 
@@ -533,6 +533,60 @@ spec.
 
 **Qué haría falta.** Que el borrado vacíe también `dato_cv.telefono` —y revisar si el resto de
 esa ficha, como el nombre y el correo, corre la misma suerte—, con una prueba que lo compruebe.
+
+---
+
+## 23 · El informe general no reconoce todas las formas de preguntar por el sueldo
+
+> El 23, el 24 y el 25 son del informe general de la vacante (`V101`), **construido y todavía sin
+> desplegar**: le pasarán a alguien cuando se empiece a usar.
+
+**Qué le pasa a alguien.** Una vacante pregunta con sus propias palabras cuánto quiere ganar la
+persona, y el sistema no se da cuenta de que habla del sueldo. Entonces la respuesta puede salir en
+la comparación, ir a la IA y quedar en el PDF, que se reenvía. La cifra que la persona declara al
+postular no tiene este problema: esa nunca va a la IA ni a un PDF.
+
+**Por qué pasa.** El sistema decide si una pregunta o una respuesta hablan del sueldo **por sus
+palabras** (`LoQuePideGanar`), y hay maneras de decirlo que no conoce. Se decidió el 31/12/2026 no
+alargar más esa lista: siempre quedaría una forma fuera.
+
+**Qué haría falta.** Que quien escribe la pregunta pueda marcarla como «habla del sueldo», y que el
+informe mire la marca y no las palabras. Va en una spec aparte. Mientras tanto, si una vacante
+pregunta por el sueldo en una pregunta abierta, revisar el PDF antes de mandarlo.
+
+---
+
+## 24 · Un enlace de LinkedIn o GitHub puede llevar el celular al PDF del informe general
+
+**Qué le pasa a alguien.** Quien usa su celular como nombre de usuario en LinkedIn o en GitHub lo ve
+salir en el PDF, dentro de la dirección del enlace, aunque el informe promete que ahí no va.
+
+**Por qué pasa.** Esas páginas ponen números largos en sus direcciones, y muchos parecen un celular
+sin serlo. Para no quitar enlaces buenos, en linkedin.com, github.com, google.com, vimeo.com y
+behance.net un número de nueve cifras no se toma por un celular (`DireccionConContacto`). En las demás
+direcciones, y en todo el texto, sí se tapa.
+
+**Qué haría falta.** Comparar el número de la dirección con el celular de esa misma persona, y quitar
+el enlace solo si coinciden.
+
+---
+
+## 25 · La IA puede dejar pasar una frase indirecta en el informe general
+
+**Qué le pasa a alguien.** Un texto del informe general le recomienda contratar a una persona, la
+pone por delante de quien va antes o insinúa algo de su vida privada **sin decirlo a las claras**, y
+quien decide lo lee como si fuera un dato. También pasa al revés: se tira un texto correcto y en su
+lugar sale la frase hecha con los datos.
+
+**Por qué pasa.** Cada texto pasa dos filtros, las reglas del sistema y una segunda llamada a la IA, y
+ninguno entiende todas las formas de decir algo. Se aceptó el 31/12/2026: el orden y las notas los
+calcula el sistema y no dependen de esos textos, y el informe dice que la decisión la toma una
+persona. Las reglas, en [Calificación con IA](CALIFICACION-CON-IA.md), «El informe general de la
+vacante».
+
+**Qué haría falta.** Probarlo con la IA de verdad antes de usarlo en casos reales, como pide el
+[Estado del proyecto](ESTADO-DEL-PROYECTO.md), y corregir su instrucción desde el panel con las
+frases que se cuelen. Lo que la IA contestó se puede revisar en `ejecucion_ia`.
 
 ---
 

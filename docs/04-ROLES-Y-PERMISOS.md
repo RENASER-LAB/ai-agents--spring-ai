@@ -260,6 +260,12 @@ que en el ranking piden `abrir_ficha_candidato`. Con los roles sembrados no camb
 el responsable del área y Dirección tienen los dos—, pero un rol a medida con solo el primero las
 leería en el informe. Ver [Las APIs](09-APIS.md), «Los informes por etapa».
 
+**El informe general de la vacante (`V101`) tampoco trae permiso nuevo, y pide los cuatro a la vez**:
+`ver_embudo`, `ver_perfil_integral`, `ver_respuestas_evaluacion` y `abrir_ficha_candidato`. Junta en
+una página lo que cada uno protege por separado, así que con tres no basta: sin alguno no sale el
+botón y la API responde 403; fuera del alcance, 404. Los mismos cuatro valen para pedir los textos a
+la IA y para bajar los PDF. Ver [Las APIs](09-APIS.md), «El informe general de la vacante».
+
 **Las claves de puntuación las ven el Equipo de Talento y Dirección.** Lo que dice el documento
 del cliente es esto, textual:
 
@@ -288,9 +294,10 @@ plataforma, no de ninguna empresa, así que la misma vacante que no preguntaba n
 esa persona había declarado ante otra empresa, la que sí puso su presupuesto sobre la mesa. Cobrar
 por un lado lo que no se paga por el otro, dando un rodeo.
 
-Las dos llaves rigen en **los tres sitios** que leen la pretensión: el ranking de la tanda, la
-ficha del candidato y el perfil visto desde el panel. Y la segunda llave, igual que el permiso,
-**no es «no pintarlo»**: sin ella la consulta ni se lanza, y el dato no llega a existir en la
+Las dos llaves rigen en **los cuatro sitios** que leen la pretensión: el ranking de la tanda, la
+ficha del candidato, el perfil visto desde el panel y, desde la `V101`, la página del informe
+general, que la toma del ranking; **nunca va en sus PDF ni a la IA**. Y la segunda llave, igual que
+el permiso, **no es «no pintarlo»**: sin ella la consulta ni se lanza, y el dato no llega a existir en la
 memoria de la petición.
 
 ⚠️ **Al panel le viaja el permiso a secas, no la conjunción de las dos llaves**, y es a propósito:

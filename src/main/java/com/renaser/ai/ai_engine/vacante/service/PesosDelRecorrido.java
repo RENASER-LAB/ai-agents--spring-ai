@@ -45,9 +45,14 @@ public final class PesosDelRecorrido {
                 dentro.put(etapa, peso);
             }
         }
-        if (dentro.isEmpty() || dentro.size() == laVersion.size()) {
-            return dentro;
-        }
+        return dentro.isEmpty() || dentro.size() == laVersion.size() ? dentro : sobreCien(dentro);
+    }
+
+    /**
+     * Unos pesos repartidos para que sumen 100,00, en su mismo orden: cada uno entre la suma de
+     * todos, y la última que pesa absorbe el redondeo.
+     */
+    public static Map<String, BigDecimal> sobreCien(Map<String, BigDecimal> dentro) {
         BigDecimal suma = dentro.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add);
         if (suma.signum() <= 0) {
             return dentro;

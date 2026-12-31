@@ -1085,7 +1085,7 @@ public class PdfDelInforme {
     }
 
     /** El lápiz de «ajustada a mano»: el ✎ de la maqueta, dibujado. */
-    private static void lapiz(LienzoPdf l, float x, float y, Color color) {
+    public static void lapiz(LienzoPdf l, float x, float y, Color color) {
         l.polilinea(color, 0.9f, x + 1f, y + 7f, x + 6.5f, y + 1.5f, x + 8f, y + 3f, x + 2.5f, y + 8.5f,
                 x + 0.5f, y + 9f, x + 1f, y + 7f);
     }

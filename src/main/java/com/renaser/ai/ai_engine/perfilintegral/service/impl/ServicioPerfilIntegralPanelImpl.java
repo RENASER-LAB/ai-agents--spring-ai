@@ -163,6 +163,8 @@ public class ServicioPerfilIntegralPanelImpl implements ServicioPerfilIntegralPa
     // dentro de la nota del CV. Nulo en las pruebas unitarias que no lo montan: entonces la tanda
     // sale sin nada de eso y la nota del CV es la de los criterios, como antes.
     private final com.renaser.ai.ai_engine.perfilintegral.service.LoBuscadoEnElCv loBuscado;
+    // El recorrido de la vacante (V95): qué etapas pesan en ella y en qué orden van.
+    private final com.renaser.ai.ai_engine.vacante.service.RecorridoDeLaVacante recorridos;
 
     // El orden de la tanda. Manda el grupo, no la nota: quien llega a la nota arrastrando un
     // riesgo crítico no va por delante de quien llega sin ninguno, y ordenar por número
@@ -1386,6 +1388,25 @@ public class ServicioPerfilIntegralPanelImpl implements ServicioPerfilIntegralPa
             }
         }
         return salida;
+    }
+
+    @Override
+    public Map<String, BigDecimal> pesosDeLasEtapas(ContextoUsuario quien, Long vacanteId) {
+        Vacante vacante = vacanteVisible(quien, vacanteId, "ver_embudo");
+        if (vacante.getVersionPesosId() == null) {
+            return Map.of();
+        }
+        Map<String, BigDecimal> deLaVersion = pesosEtapa.findByVersionPesosId(vacante.getVersionPesosId())
+                .stream()
+                .filter(p -> p.getPeso() != null && p.getPeso().signum() > 0)
+                .collect(Collectors.toMap(PesoEtapa::getEtapaCodigo, PesoEtapa::getPeso, (a, b) -> a));
+        Map<String, BigDecimal> enOrden = new java.util.LinkedHashMap<>();
+        for (String etapa : recorridos.de(vacanteId)) {
+            if (deLaVersion.containsKey(etapa)) {
+                enOrden.put(etapa, deLaVersion.get(etapa));
+            }
+        }
+        return enOrden;
     }
 
     private Vacante vacanteVisible(ContextoUsuario quien, Long vacanteId, String permiso) {

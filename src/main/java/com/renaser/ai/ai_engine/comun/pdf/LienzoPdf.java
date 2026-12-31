@@ -1,17 +1,24 @@
 package com.renaser.ai.ai_engine.comun.pdf;
 
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.multipdf.LayerUtility;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.image.JPEGFactory;
 import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState;
 import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode;
 import org.apache.pdfbox.pdmodel.interactive.action.PDActionURI;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDBorderStyleDictionary;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageXYZDestination;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem;
 import org.apache.pdfbox.util.Matrix;
 
 import javax.imageio.ImageIO;
@@ -25,9 +32,11 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Dónde se dibuja: el documento, sus páginas A4 y las primitivas que necesita un informe —texto,
@@ -37,6 +46,9 @@ import java.util.Locale;
  *
  * <p><b>Las coordenadas van desde arriba</b>, como en la maqueta HTML: {@code y} es la distancia
  * al borde superior. PDF las cuenta desde abajo, y la conversión vive solo aquí.
+ *
+ * <p>El informe general (V101) usa además hojas apaisadas, enlaces a otras partes del documento, el
+ * índice lateral y las páginas de otro PDF.
  *
  * <p>Se puede volver a una página ya dibujada ({@link #enPagina}) para escribir lo que no se sabía
  * al dibujarla, como «Página 1 de 3».
@@ -60,8 +72,20 @@ public final class LienzoPdf implements AutoCloseable {
     private final PDDocument documento;
     private final TipografiaPdf tipografia;
     private final List<PDPage> paginas = new ArrayList<>();
+    /** Dónde está cada destino de los enlaces internos: su página. */
+    private final Map<String, PDPage> destinos = new HashMap<>();
+    private final List<EnlaceInterno> internos = new ArrayList<>();
     private PDPage pagina;
+    private float altoDePagina = ALTO;
     private PDPageContentStream trazo;
+
+    /** Un enlace a otra parte del documento, que se resuelve al guardar: su destino puede ir después. */
+    private record EnlaceInterno(PDAnnotationLink enlace, String destino) {
+    }
+
+    /** Una entrada del índice lateral del lector de PDF. */
+    public record Marcador(String titulo, String destino, List<Marcador> hijos) {
+    }
 
     public LienzoPdf() {
         this.documento = new PDDocument();
@@ -80,8 +104,14 @@ public final class LienzoPdf implements AutoCloseable {
 
     /** Abre una página nueva y la deja como página actual. Devuelve su número, desde 1. */
     public int nuevaPagina() {
+        return nuevaPagina(false);
+    }
+
+    /** Lo mismo, eligiendo si la hoja va apaisada. */
+    public int nuevaPagina(boolean apaisada) {
         cerrarTrazo();
-        pagina = new PDPage(PDRectangle.A4);
+        pagina = new PDPage(apaisada ? new PDRectangle(ALTO, ANCHO) : PDRectangle.A4);
+        altoDePagina = pagina.getMediaBox().getHeight();
         documento.addPage(pagina);
         paginas.add(pagina);
         abrirTrazo();
@@ -92,7 +122,17 @@ public final class LienzoPdf implements AutoCloseable {
     public void enPagina(int numero) {
         cerrarTrazo();
         pagina = paginas.get(numero - 1);
+        altoDePagina = pagina.getMediaBox().getHeight();
         abrirTrazo();
+    }
+
+    /** El ancho de la página actual: cambia si va apaisada. */
+    public float ancho() {
+        return pagina.getMediaBox().getWidth();
+    }
+
+    public float alto() {
+        return altoDePagina;
     }
 
     public int paginas() {
@@ -112,7 +152,7 @@ public final class LienzoPdf implements AutoCloseable {
             trazo.setNonStrokingColor(estilo.color());
             ponerPeso(estilo);
             trazo.setCharacterSpacing(estilo.espaciado() * estilo.tamano());
-            trazo.newLineAtOffset(x, ALTO - base);
+            trazo.newLineAtOffset(x, altoDePagina - base);
             for (TipografiaPdf.Tramo tramo : tipografia.tramos(texto, estilo)) {
                 trazo.setFont(tramo.fuente(), estilo.tamano());
                 trazo.showText(tramo.texto());
@@ -142,7 +182,7 @@ public final class LienzoPdf implements AutoCloseable {
             trazo.setNonStrokingColor(estilo.color());
             ponerPeso(estilo);
             trazo.setCharacterSpacing(estilo.espaciado() * estilo.tamano());
-            trazo.setTextMatrix(Matrix.getRotateInstance(Math.PI / 2, x, ALTO - yAbajo));
+            trazo.setTextMatrix(Matrix.getRotateInstance(Math.PI / 2, x, altoDePagina - yAbajo));
             for (TipografiaPdf.Tramo tramo : tipografia.tramos(texto, estilo)) {
                 trazo.setFont(tramo.fuente(), estilo.tamano());
                 trazo.showText(tramo.texto());
@@ -169,7 +209,7 @@ public final class LienzoPdf implements AutoCloseable {
     public void rectangulo(float x, float y, float ancho, float alto, Color relleno) {
         try {
             trazo.setNonStrokingColor(relleno);
-            trazo.addRect(x, ALTO - y - alto, ancho, alto);
+            trazo.addRect(x, altoDePagina - y - alto, ancho, alto);
             trazo.fill();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -181,7 +221,7 @@ public final class LienzoPdf implements AutoCloseable {
                                      Color relleno, Color borde, float grosor) {
         float r = Math.min(radio, Math.min(ancho, alto) / 2f);
         try {
-            camino(x, ALTO - y - alto, ancho, alto, r);
+            camino(x, altoDePagina - y - alto, ancho, alto, r);
             if (relleno != null && borde != null) {
                 trazo.setNonStrokingColor(relleno);
                 trazo.setStrokingColor(borde);
@@ -235,8 +275,8 @@ public final class LienzoPdf implements AutoCloseable {
             trazo.setStrokingColor(color);
             trazo.setLineWidth(grosor);
             trazo.setLineCapStyle(1);
-            trazo.moveTo(x1, ALTO - y1);
-            trazo.lineTo(x2, ALTO - y2);
+            trazo.moveTo(x1, altoDePagina - y1);
+            trazo.lineTo(x2, altoDePagina - y2);
             trazo.stroke();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -250,9 +290,9 @@ public final class LienzoPdf implements AutoCloseable {
             trazo.setLineWidth(grosor);
             trazo.setLineCapStyle(1);
             trazo.setLineJoinStyle(1);
-            trazo.moveTo(puntos[0], ALTO - puntos[1]);
+            trazo.moveTo(puntos[0], altoDePagina - puntos[1]);
             for (int i = 2; i + 1 < puntos.length; i += 2) {
-                trazo.lineTo(puntos[i], ALTO - puntos[i + 1]);
+                trazo.lineTo(puntos[i], altoDePagina - puntos[i + 1]);
             }
             trazo.stroke();
         } catch (IOException e) {
@@ -263,7 +303,7 @@ public final class LienzoPdf implements AutoCloseable {
     public void circulo(float cx, float cy, float radio, Color relleno, Color borde, float grosor) {
         try {
             float k = 0.5523f * radio;
-            float y = ALTO - cy;
+            float y = altoDePagina - cy;
             trazo.moveTo(cx + radio, y);
             trazo.curveTo(cx + radio, y + k, cx + k, y + radio, cx, y + radio);
             trazo.curveTo(cx - k, y + radio, cx - radio, y + k, cx - radio, y);
@@ -306,7 +346,7 @@ public final class LienzoPdf implements AutoCloseable {
             int tramos = (int) Math.ceil(Math.abs(total) / (Math.PI / 2));
             double paso = total / tramos;
             double a0 = inicio;
-            float yc = ALTO - cy;
+            float yc = altoDePagina - cy;
             trazo.moveTo((float) (cx + radio * Math.cos(a0)), (float) (yc + radio * Math.sin(a0)));
             for (int i = 0; i < tramos; i++) {
                 double a1 = a0 + paso;
@@ -332,18 +372,111 @@ public final class LienzoPdf implements AutoCloseable {
         if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) {
             return;
         }
+        PDActionURI accion = new PDActionURI();
+        accion.setURI(url);
+        zonaDeEnlace(new PDRectangle(x, altoDePagina - y - alto, ancho, alto)).setAction(accion);
+    }
+
+    /** Una zona que se puede pulsar en la página actual, sin borde y todavía sin adónde ir. */
+    private PDAnnotationLink zonaDeEnlace(PDRectangle donde) {
         PDAnnotationLink enlace = new PDAnnotationLink();
-        enlace.setRectangle(new PDRectangle(x, ALTO - y - alto, ancho, alto));
+        enlace.setRectangle(donde);
         PDBorderStyleDictionary borde = new PDBorderStyleDictionary();
         borde.setWidth(0);
         enlace.setBorderStyle(borde);
-        PDActionURI accion = new PDActionURI();
-        accion.setURI(url);
-        enlace.setAction(accion);
         try {
             pagina.getAnnotations().add(enlace);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
+        }
+        return enlace;
+    }
+
+    // ------------------------------------------------------------------ moverse por el documento
+
+    /** La página actual es adonde llevan los enlaces a ese destino. */
+    public void destino(String id) {
+        destinos.putIfAbsent(id, pagina);
+    }
+
+    /** El número de página de un destino, o 0 si no se ha puesto. */
+    public int paginaDe(String destino) {
+        return paginas.indexOf(destinos.get(destino)) + 1;
+    }
+
+    /** Un enlace a otra parte del documento. Si al guardar ese destino no existe, no lleva a nada. */
+    public void enlaceInterno(float x, float y, float ancho, float alto, String destino) {
+        internos.add(new EnlaceInterno(
+                zonaDeEnlace(new PDRectangle(x, altoDePagina - y - alto, ancho, alto)), destino));
+    }
+
+    private void resolverEnlaces() {
+        for (EnlaceInterno interno : internos) {
+            PDPage adonde = destinos.get(interno.destino());
+            if (adonde != null) {
+                interno.enlace().setDestination(arribaDe(adonde));
+            }
+        }
+        internos.clear();
+    }
+
+    private static PDPageXYZDestination arribaDe(PDPage pagina) {
+        PDPageXYZDestination destino = new PDPageXYZDestination();
+        destino.setPage(pagina);
+        destino.setTop((int) Math.ceil(pagina.getMediaBox().getHeight()));
+        return destino;
+    }
+
+    /** El índice lateral del lector de PDF. */
+    public void marcadores(List<Marcador> marcadores) {
+        PDDocumentOutline indice = new PDDocumentOutline();
+        marcadores.forEach(m -> indice.addLast(marcador(m)));
+        documento.getDocumentCatalog().setDocumentOutline(indice);
+    }
+
+    private PDOutlineItem marcador(Marcador m) {
+        PDOutlineItem item = new PDOutlineItem();
+        item.setTitle(m.titulo());
+        item.setDestination(arribaDe(destinos.get(m.destino())));
+        m.hijos().forEach(h -> item.addLast(marcador(h)));
+        return item;
+    }
+
+    // ------------------------------------------------------------------ páginas de otro PDF
+
+    /**
+     * Añade las páginas verticales de otro PDF, reducidas y corridas a ese punto para dejar sitio
+     * alrededor. Sus enlaces a la web siguen funcionando. Devuelve los números de las páginas nuevas.
+     */
+    public List<Integer> importar(byte[] otro, float x, float y, float escala) {
+        List<Integer> nuevas = new ArrayList<>();
+        try (PDDocument origen = Loader.loadPDF(otro)) {
+            LayerUtility capas = new LayerUtility(documento);
+            for (int i = 0; i < origen.getNumberOfPages(); i++) {
+                nuevas.add(nuevaPagina());
+                PDFormXObject forma = capas.importPageAsForm(origen, i);
+                float abajo = altoDePagina - y - origen.getPage(i).getMediaBox().getHeight() * escala;
+                trazo.saveGraphicsState();
+                trazo.transform(new Matrix(escala, 0, 0, escala, x, abajo));
+                trazo.drawForm(forma);
+                trazo.restoreGraphicsState();
+                for (PDAnnotation nota : origen.getPage(i).getAnnotations()) {
+                    copiarEnlace(nota, x, abajo, escala);
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("No se pudieron añadir las páginas de otro PDF", e);
+        }
+        return nuevas;
+    }
+
+    private void copiarEnlace(PDAnnotation nota, float x, float abajo, float escala) {
+        if (nota instanceof PDAnnotationLink enlace && enlace.getAction() instanceof PDActionURI web) {
+            PDRectangle r = enlace.getRectangle();
+            PDActionURI accion = new PDActionURI();
+            accion.setURI(web.getURI());
+            zonaDeEnlace(new PDRectangle(x + r.getLowerLeftX() * escala, abajo + r.getLowerLeftY() * escala,
+                    r.getWidth() * escala, r.getHeight() * escala)).setAction(accion);
         }
     }
 
@@ -368,7 +501,7 @@ public final class LienzoPdf implements AutoCloseable {
             estado.setNonStrokingAlphaConstant(o);
             trazo.setGraphicsStateParameters(estado);
             trazo.setNonStrokingColor(relleno);
-            trazo.addRect(x, ALTO - y - alto, ancho, alto);
+            trazo.addRect(x, altoDePagina - y - alto, ancho, alto);
             trazo.fill();
             trazo.restoreGraphicsState();
         } catch (IOException e) {
@@ -466,12 +599,12 @@ public final class LienzoPdf implements AutoCloseable {
         float iy = y + (alto - h) / 2f;
         try {
             trazo.saveGraphicsState();
-            camino(x, ALTO - y - alto, ancho, alto, r);
+            camino(x, altoDePagina - y - alto, ancho, alto, r);
             trazo.clip();
             trazo.setNonStrokingColor(Color.WHITE);
-            trazo.addRect(x, ALTO - y - alto, ancho, alto);
+            trazo.addRect(x, altoDePagina - y - alto, ancho, alto);
             trazo.fill();
-            trazo.drawImage(imagen.objeto, ix, ALTO - iy - h, w, h);
+            trazo.drawImage(imagen.objeto, ix, altoDePagina - iy - h, w, h);
             trazo.restoreGraphicsState();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -500,6 +633,7 @@ public final class LienzoPdf implements AutoCloseable {
 
     public byte[] guardar() {
         cerrarTrazo();
+        resolverEnlaces();
         try (ByteArrayOutputStream salida = new ByteArrayOutputStream()) {
             documento.save(salida);
             return salida.toByteArray();

@@ -23,8 +23,8 @@ Sirve para tres cosas:
 - **Entender el sistema.** Un modelo de datos bien contado explica el negocio mejor que
   cualquier otro documento.
 
-**La base ya está construida.** Las migraciones `V1` a `V80`, de la `V84` a la `V86`, la `V89`, de la `V92` a la `V95` y de la `V97` a la `V100` viven en
-`src/main/resources/db/migration` —**135 tablas de este módulo**, 138 en la base contando la de
+**La base ya está construida.** Las migraciones `V1` a `V80`, de la `V84` a la `V86`, la `V89`, de la `V92` a la `V95` y de la `V97` a la `V101` viven en
+`src/main/resources/db/migration` —**137 tablas de este módulo**, 140 en la base contando la de
 Flyway y las dos del motor de agentes— y Flyway es el dueño del esquema. Cambiar algo de aquí
 ya cuesta una migración nueva, y **una migración aplicada no se edita nunca**: se escribe otra
 encima. No hay `V81` a `V83`: esos números los reservaban otras specs que todavía no se han
@@ -392,6 +392,11 @@ una postulación nueva que el bot aún no confirmó. Al 08/12/2026 había 123 pe
 `PENDIENTE`; **antes de fusionar se cuenta en producción lo que tocará** (se esperan unas 130) con
 la consulta que trae la migración en su cabecera. Ver
 «Novedades por WhatsApp», más abajo.
+
+La `V101` (30/12/2026) trae **el informe general de una vacante**: las tablas `informe_general` e
+`informe_general_postulacion` y el agente `INFORME_GENERAL` con su instrucción. No toca ninguna fila
+que ya exista, ninguna nota cambia y no depende de ningún dato. Ver «El informe general de una
+vacante», más abajo.
 
 La `V54` (14/09/2026) **no añade ninguna tabla y cambia quién firma qué**. Hasta ella había dos
 tipos de texto —`PROCESO` y `FUTUROS_CONTACTOS`— y el de la cuenta usaba el primero, que habla de
@@ -781,7 +786,7 @@ Hay una versión dibujada de este mismo mapa en
 
 ## Las tablas
 
-Ciento treinta y cinco en total, agrupadas por área para poder leerlas de a poco. En cada una se nombran
+Ciento treinta y siete en total, agrupadas por área para poder leerlas de a poco. En cada una se nombran
 las columnas que importan para entender qué hace, no todas.
 
 **Para verlas todas, con tipo y clave, está el [Diccionario de datos](07-DICCIONARIO-DE-DATOS.md).**
@@ -1561,6 +1566,11 @@ a nadie: dice cómo quedó cada duda del CV tras la evaluación y tras la prueba
 sus trabajos nacen en `FINA`, corre con el modelo que razona y se distinguen por `referencia_tabla`
 (`seguimiento_evaluacion`, `seguimiento_prueba`).
 
+La `V101` suma el **informe general de la vacante** (`INFORME_GENERAL`), el quinto que no evalúa a
+nadie: explica las diferencias entre los postulantes que se comparan. Su trabajo no cuelga de una
+postulación sino de la fila que escribe (`referencia_tabla` = `informe_general` y su
+`referencia_id`), y deja **dos llamadas** en `ejecucion_ia`: la que escribe y la que revisa.
+
 Se guarda la respuesta **completa**, no solo la nota: si alguien reclama una calificación, hay
 que poder revisar en qué se basó. Y se guarda **con cuánta confianza** la dio, que es lo que
 distingue una nota firme de una que el propio modelo dio con dudas.
@@ -1867,6 +1877,32 @@ cuántas respuestas del agente se tiraron y por qué.
 
 ---
 
+### El informe general de una vacante · 2 tablas
+
+Desde la `V101` (30/12/2026). Compara a los 5 primeros de una vacante, o a quienes se elijan. **La
+comparación con datos no se guarda**: se arma cada vez que alguien abre la página. Lo que se guarda
+es cada vez que se piden los textos a la IA. Cómo se escriben y se revisan, en [Calificación con
+IA](CALIFICACION-CON-IA.md), «El informe general de la vacante».
+
+| Tabla | Para qué existe | Columnas que importan |
+|---|---|---|
+| `informe_general` | Un pedido de textos: de qué vacante, a quiénes compara, qué datos se compararon y qué textos quedaron | organizacion_id, vacante_id, clave_personas, eran_los_primeros, estado, huella, datos, textos, descartados, motivo, pedido_por_usuario_id, ejecucion_ia_id, pedido_en, generado_en |
+| `informe_general_postulacion` | Las personas de cada informe y el lugar que tenían | informe_general_id, postulacion_id, lugar |
+
+**No es una nota.** Nada de estas tablas entra en una cuenta, cambia un orden ni mueve a nadie.
+
+**Va sin nombres.** `datos` y `textos` dicen «Postulante A», «Postulante B»…; el nombre se pone al
+enseñarlo. Tampoco guardan el correo, el celular ni la pretensión declarada.
+
+**Lo guardado no se corrige solo.** `huella` resume las personas, su lugar, los pesos y las notas. Si
+algo de eso cambia, la página dice qué cambió y enseña los textos de antes hasta que alguien pida
+otros. Con las mismas personas y la misma huella no se vuelve a pagar a la IA.
+
+**Se borra, a diferencia de casi todo lo demás.** El borrado de datos de una persona se lleva enteros
+los informes donde aparece, también los que hablan de otras: quien quiera vuelve a generar el suyo.
+
+---
+
 ### Las invitaciones desde Drive · 1 tabla
 
 Desde la `V97` (02/12/2026). El script de Drive lee un CV, manda el correo de invitación y se lo
@@ -1991,6 +2027,8 @@ cuáles sí, porque las que no, hay que probarlas en el código.
   `OTRA` o vacía, y el estado, uno de los ocho. Una `DESCARTADA` lleva uno de sus cinco motivos;
   una histórica solo está `HISTORICA` o `POSTULO`; una `POSTULO` lleva la hora en que postuló; y
   una `POR_ENVIAR` o `ENVIADO` lleva su `recordatorio_id`, único.
+- **Un solo informe general escribiéndose por vacante** (`V101`): dos clics a la vez dejan uno y no se
+  paga dos veces. Uno `GENERADO` lleva siempre sus textos y su hora.
 
 ### Tienen que vivir en el código
 
@@ -2129,11 +2167,13 @@ una sola tabla.
    ninguna otra cuenta usa ese celular. Su celular se vacía con el resto de `persona` (paso 2).
 10. **Se borran enteras sus invitaciones de Drive** (`V97`): las tachadas con sus postulaciones y
     las que llevan el correo de su cuenta o su celular, de cualquier vacante.
-11. Si era prospecto del Radar, deja de estar activo.
-12. **Se conserva todo lo demás**: puntajes, historial de estados, auditoría, métricas. **Y la
+11. **Se borran enteros los informes generales donde se la compara** (`V101`), con lo que decían de
+    las demás personas. No llevan su nombre, pero sus textos y sus respuestas hablan de ella.
+12. Si era prospecto del Radar, deja de estar activo.
+13. **Se conserva todo lo demás**: puntajes, historial de estados, auditoría, métricas. **Y la
     ficha de colaborador, si llegó a trabajar en alguna empresa** (`V64`): no cuelga de
     `persona` y tiene su propia base legal (ver «Gestión de personas»).
-13. Sus postulaciones abiertas pasan a cerradas, con motivo «pidió borrar sus datos».
+14. Sus postulaciones abiertas pasan a cerradas, con motivo «pidió borrar sus datos».
 
 El resultado es que el embudo de esa vacante sigue cuadrando y la auditoría sigue completa, pero
 ya no hay forma de saber de quién se trataba.

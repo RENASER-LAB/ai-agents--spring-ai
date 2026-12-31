@@ -477,6 +477,9 @@ public class ColaCalificacionIaImpl implements ColaCalificacionIa {
     /** La referencia del recomendador de la prueba: otra que la del Perfil Integral. */
     public static final String REFERENCIA_PRUEBA = "vacante_prueba";
 
+    /** La fila de la que cuelga la escritura de un informe general (V101). */
+    static final String REFERENCIA_INFORME_GENERAL = "informe_general";
+
     @Override
     public boolean recalificarPrueba(Long postulacionId) {
         if (apagada(postulacionId)) {
@@ -521,18 +524,37 @@ public class ColaCalificacionIaImpl implements ColaCalificacionIa {
 
     @Override
     public boolean encolarRecomendadorDePrueba(Long organizacionId, Long vacanteId) {
+        return encolarDeReferencia(organizacionId, AgenteRecomendador.CODIGO_AGENTE, REFERENCIA_PRUEBA,
+                vacanteId, "la recomendación de la prueba de la vacante");
+    }
+
+    @Override
+    public Seguimiento comoVaElRecomendadorDePrueba(Long vacanteId) {
+        return comoVaElDeReferencia(AgenteRecomendador.CODIGO_AGENTE, REFERENCIA_PRUEBA, vacanteId);
+    }
+
+    @Override
+    public boolean encolarInformeGeneral(Long organizacionId, Long informeGeneralId) {
+        return encolarDeReferencia(organizacionId, AGENTE_INFORME_GENERAL, REFERENCIA_INFORME_GENERAL,
+                informeGeneralId, "el informe general");
+    }
+
+    @Override
+    public Seguimiento comoVaElInformeGeneral(Long informeGeneralId) {
+        return comoVaElDeReferencia(AGENTE_INFORME_GENERAL, REFERENCIA_INFORME_GENERAL, informeGeneralId);
+    }
+
+    /** Un trabajo que cuelga de una fila que no es una postulación: uno vivo frena al siguiente. */
+    private boolean encolarDeReferencia(Long organizacionId, String agente, String tabla, Long id, String que) {
         if (!habilitada) {
-            log.warn("La IA está apagada por configuración: la recomendación de la prueba de "
-                    + "la vacante {} no se encola", vacanteId);
+            log.warn("La IA está apagada por configuración: {} {} no se encola", que, id);
             return false;
         }
         Optional<TrabajoIa> creado;
         try {
-            creado = registro.crearParaReferencia(organizacionId,
-                    AgenteRecomendador.CODIGO_AGENTE, REFERENCIA_PRUEBA, vacanteId, FINA);
+            creado = registro.crearParaReferencia(organizacionId, agente, tabla, id, FINA);
         } catch (org.springframework.dao.DataIntegrityViolationException e) {
-            log.info("Recomendación de prueba duplicada de la vacante {} frenada por el índice",
-                    vacanteId);
+            log.info("Pedido duplicado de {} {} frenado por el índice", que, id);
             return false;
         }
         if (creado.isEmpty()) {
@@ -542,10 +564,8 @@ public class ColaCalificacionIaImpl implements ColaCalificacionIa {
         return true;
     }
 
-    @Override
-    public Seguimiento comoVaElRecomendadorDePrueba(Long vacanteId) {
-        return trabajos.findFirstByReferenciaTablaAndReferenciaIdAndAgenteCodigoOrderByIdDesc(
-                        REFERENCIA_PRUEBA, vacanteId, AgenteRecomendador.CODIGO_AGENTE)
+    private Seguimiento comoVaElDeReferencia(String agente, String tabla, Long id) {
+        return trabajos.findFirstByReferenciaTablaAndReferenciaIdAndAgenteCodigoOrderByIdDesc(tabla, id, agente)
                 .map(this::seguimientoDe)
                 .orElse(new Seguimiento("SIN_PEDIR", null));
     }

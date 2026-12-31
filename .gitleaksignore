@@ -16,3 +16,10 @@ f884582bacd62c7c289d4c6e58f8026d1ad2211f:application-secrets.yaml.example:generi
 # generic-api-key la marcó solo por ir justo detrás de la variable del enlace. En el árbol
 # ya vive en una constante y no vuelve a saltar.
 85adc53f8f32d5f020e026c2c9daaa42e479ef05:src/test/java/com/renaser/ai/ai_engine/integracion/FlujoRecuperacionClaveIT.java:generic-api-key:238
+
+# La firma inventada de un enlace de ejemplo en DireccionConContactoTest, tal como estaba el
+# 31/12/2026. No abre nada: el archivo no existe y la firma se escribió a mano, con un número
+# de nueve cifras entre letras, para comprobar que no se toma por un celular. La regla
+# generic-api-key la marcó solo por ir justo detrás de «token=». En el árbol ya son palabras
+# repetidas y no vuelve a saltar.
+c626b45333be6f8be8cd0d89a017ae3ee41713e7:src/test/java/com/renaser/ai/ai_engine/informe/service/general/DireccionConContactoTest.java:generic-api-key:71

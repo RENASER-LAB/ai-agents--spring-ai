@@ -67,6 +67,8 @@ public class ServicioBorradoDatosImpl implements ServicioBorradoDatos {
     private final com.renaser.ai.ai_engine.whatsapp.service.AvisosPorWhatsapp whatsapp;
     // Las invitaciones de Drive (V97) llevan su nombre, su correo y su celular: se van enteras.
     private final com.renaser.ai.ai_engine.invitados.service.TachadoDeInvitaciones invitacionesDeDrive;
+    // Los informes generales (V101) donde se le compara con otras personas: se borran enteros.
+    private final com.renaser.ai.ai_engine.informe.service.general.GuardadoDelInformeGeneral informesGenerales;
 
     @Override
     public List<SolicitudBorradoPanel> solicitudesBorradoPendientes(ContextoUsuario quien) {
@@ -105,10 +107,15 @@ public class ServicioBorradoDatosImpl implements ServicioBorradoDatos {
 
         // 1c · Las invitaciones de Drive (V97): las de sus postulaciones y las de su correo o su
         // celular. Antes de vaciar la persona y la cuenta, que es con lo que se reconocen.
-        invitacionesDeDrive.alBorrarLosDatos(usuario == null ? List.of()
-                        : postulaciones.findByUsuarioIdOrderByCreadoEnDesc(usuario.getId()).stream()
-                                .map(Postulacion::getId).toList(),
-                usuario == null ? null : usuario.getCorreo(), persona.getTelefono());
+        List<Long> suyas = usuario == null ? List.of()
+                : postulaciones.findByUsuarioIdOrderByCreadoEnDesc(usuario.getId()).stream()
+                        .map(Postulacion::getId).toList();
+        invitacionesDeDrive.alBorrarLosDatos(suyas, usuario == null ? null : usuario.getCorreo(),
+                persona.getTelefono());
+
+        // 1d · Los informes generales (V101) donde aparece: aunque no llevan su nombre, sus textos y
+        // sus respuestas hablan de ella. Quien quiera volver a comparar a los demás genera otro.
+        informesGenerales.borrarLosDe(suyas);
 
         // 2 · Las postulaciones activas se cierran con su motivo
         if (usuario != null) {
