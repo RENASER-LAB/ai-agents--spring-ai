@@ -45,9 +45,9 @@ final class InformeSinPretension {
                 i.detallePie(), anexo(i.anexo()), sinContacto(i.aviso()), i.textosEnCamino(), i.nombreArchivo());
     }
 
-    /** El texto sin correos ni celulares. */
+    /** El texto sin correos ni celulares; nulo si no lo había. */
     private static String sinContacto(String texto) {
-        return texto == null ? null : SinNombres.sinCorreosNiCelulares(texto);
+        return SinNombres.sinCorreosNiCelulares(texto);
     }
 
     /** Los que se pueden abrir sin que su dirección diga un celular o un correo. */

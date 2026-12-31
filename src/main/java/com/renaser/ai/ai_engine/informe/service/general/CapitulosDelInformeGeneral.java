@@ -14,7 +14,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -35,6 +37,22 @@ public class CapitulosDelInformeGeneral {
      *                Validación), que van con sus notas por criterio
      */
     public record Detalle(String etapa, byte[] informe) {
+
+        @Override
+        public boolean equals(Object otro) {
+            return otro instanceof Detalle d && Objects.equals(etapa, d.etapa) && Arrays.equals(informe, d.informe);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * Objects.hashCode(etapa) + Arrays.hashCode(informe);
+        }
+
+        @Override
+        public String toString() {
+            return "Detalle[etapa=" + etapa + ", informe="
+                    + (informe == null ? "ausente" : informe.length + " bytes") + "]";
+        }
     }
 
     public record Capitulo(PersonaVista persona, List<Enlace> enlaces, List<Detalle> detalles) {

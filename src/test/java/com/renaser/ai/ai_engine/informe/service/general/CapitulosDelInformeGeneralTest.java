@@ -175,6 +175,20 @@ class CapitulosDelInformeGeneralTest {
         assertThat(direcciones(deVerdad.generar(prueba))).contains("https://wa.me/51987654321");
     }
 
+    @Test
+    @DisplayName("dos detalles son iguales si su PDF dice lo mismo, y al escribirlos sale cuánto pesa, no el archivo")
+    void detallesIguales() {
+        Detalle uno = new Detalle("CV", new byte[]{1, 2});
+        Detalle igual = new Detalle("CV", new byte[]{1, 2});
+        Object otraCosa = "CV";
+
+        assertThat(uno).isEqualTo(igual).hasSameHashCodeAs(igual)
+                .isNotEqualTo(new Detalle("CV", new byte[]{1, 3})).isNotEqualTo(new Detalle("CV", null))
+                .isNotEqualTo(new Detalle("PRUEBA", new byte[]{1, 2})).isNotEqualTo(otraCosa)
+                .hasToString("Detalle[etapa=CV, informe=2 bytes]");
+        assertThat(new Detalle("SIMULACION", null)).hasToString("Detalle[etapa=SIMULACION, informe=ausente]");
+    }
+
     private static Informe conEnlaces(Informe i, List<Enlace> enlaces, Anexo anexo) {
         return new Informe(i.etapa(), i.titulo(), i.empresa(), i.vacante(), i.postulacionId(), i.candidato(),
                 i.correo(), i.generadoEn(), i.nota(), i.grupo(), i.datosClave(), i.recuentos(), i.experiencia(),

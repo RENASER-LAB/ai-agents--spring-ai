@@ -115,6 +115,7 @@ class SinNombresTest {
         assertThat(Marcas.paraLaIa(sin.quitar("Torres coordinó", "B"))).isEqualTo("Postulante B coordinó");
         assertThat(Marcas.paraLaIa(sin.quitar("Torres coordinó", "C"))).isEqualTo("[nombre] coordinó");
         assertThat(sin.quitar(null, "A")).isNull();
+        assertThat(SinNombres.sinCorreosNiCelulares(null)).isNull();
         assertThat(Marcas.paraLaIa(null)).isNull();
     }
 

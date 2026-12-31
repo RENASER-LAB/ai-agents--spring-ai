@@ -120,9 +120,9 @@ class PdfDelInformeGeneralTest {
                 Map<String, Integer> indice = new LinkedHashMap<>();
                 for (PDAnnotationLink e : enlaces(d.getPage(0))) {
                     String dice = loQueCubre(d.getPage(0), e);
-                    Matcher m = Pattern.compile("(\\d+)$").matcher(dice);
-                    if (m.find() && (dice.contains("pág.") || PARTES.stream().anyMatch(dice::startsWith))) {
-                        assertThat(paginaDe(d, e)).as(dice).isEqualTo(Integer.parseInt(m.group(1)));
+                    String numero = numeroFinal(dice);
+                    if (!numero.isEmpty() && (dice.contains("pág.") || PARTES.stream().anyMatch(dice::startsWith))) {
+                        assertThat(paginaDe(d, e)).as(dice).isEqualTo(Integer.parseInt(numero));
                         indice.put(dice, paginaDe(d, e));
                     }
                 }
@@ -393,6 +393,15 @@ class PdfDelInformeGeneralTest {
         } catch (IOException e) {
             throw new java.io.UncheckedIOException(e);
         }
+    }
+
+    /** El número con que acaba un texto, o vacío si no acaba en uno. */
+    private static String numeroFinal(String texto) {
+        int desde = texto.length();
+        while (desde > 0 && Character.isDigit(texto.charAt(desde - 1))) {
+            desde--;
+        }
+        return texto.substring(desde);
     }
 
     /** El texto que hay debajo de un enlace. */

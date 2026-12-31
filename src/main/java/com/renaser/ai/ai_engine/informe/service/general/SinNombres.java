@@ -381,9 +381,12 @@ public final class SinNombres {
 
     /**
      * El texto sin correos ni celulares; los enlaces se quedan, salvo el que los lleva codificados con «%».
-     * Es lo que se escribe en un PDF.
+     * Es lo que se escribe en un PDF. Nulo si no había texto.
      */
     static String sinCorreosNiCelulares(String texto) {
+        if (texto == null) {
+            return null;
+        }
         String visible = trozos(compuesto(texto)).stream()
                 .map(t -> t.indexOf('%') >= 0 && sinCorreoNiEnlace(t).startsWith(Marcas.ENLACE)
                         && DireccionConContacto.lleva(t) ? sinCorreoNiEnlace(t) : t)
